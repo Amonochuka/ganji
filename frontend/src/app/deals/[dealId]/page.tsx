@@ -55,16 +55,20 @@ export default function DealDetailPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [artifactKind, setArtifactKind] = useState<ArtifactKind>("source_file");
   const [roleHint, setRoleHint] = useState<"client" | "freelancer" | null>(null);
+  const [selectedWorkMilestoneId, setSelectedWorkMilestoneId] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const openWorkMilestone = milestones.find((milestone) =>
+  const openMilestones = milestones.filter((milestone) =>
     ["funded", "in_progress"].includes(milestone.status),
   );
-  const activeArtifactMilestone = milestones.find((milestone) =>
-    ["funded", "in_progress", "work_submitted", "completed"].includes(
-      milestone.status,
-    ),
-  );
+  const openWorkMilestone =
+    openMilestones.find((m) => m.id === selectedWorkMilestoneId) ??
+    openMilestones[0];
+  const activeArtifactMilestone =
+    openWorkMilestone ??
+    milestones.find((milestone) =>
+      ["work_submitted", "completed"].includes(milestone.status),
+    );
   const activeArtifacts =
     milestones.length === 0
       ? artifacts
@@ -151,7 +155,11 @@ export default function DealDetailPage() {
 
   async function handleSubmitWork() {
     await handleAction("submit work", async () => {
-      const res = await api.submitWork(dealId, tokens!.access_token);
+      const res = await api.submitWork(
+        dealId,
+        tokens!.access_token,
+        openWorkMilestone?.id,
+      );
       setDeal(res.deal);
     });
   }
@@ -451,9 +459,12 @@ export default function DealDetailPage() {
     milestones.find((milestone) =>
       !["released", "refunded", "exited"].includes(milestone.status),
     )?.payee_invoice || deal.payee_invoice || "";
-  const clientCanApprove = ["work_submitted", "reviewing", "disputed"].includes(
-    deal.status,
-  );
+  const clientCanApprove =
+    milestones.length === 0
+      ? ["work_submitted", "reviewing", "disputed"].includes(deal.status)
+      : milestones.some((milestone) =>
+          ["work_submitted", "completed"].includes(milestone.status),
+        );
   const clientCanReject = milestones.some((milestone) =>
     ["work_submitted", "completed"].includes(milestone.status),
   );
@@ -608,6 +619,21 @@ export default function DealDetailPage() {
                   <h2 className="font-display text-lg font-semibold text-ink-100 mb-4">
                     Deliverables{openWorkMilestone ? ` — ${openWorkMilestone.title}` : ""}
                   </h2>
+                  {isFreelancer && openMilestones.length > 1 && (
+                    <div className="mb-4 flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-ink-400">Active milestone:</span>
+                      {openMilestones.map((m) => (
+                        <Button
+                          key={m.id}
+                          size="sm"
+                          variant={openWorkMilestone?.id === m.id ? "primary" : "outline"}
+                          onClick={() => setSelectedWorkMilestoneId(m.id)}
+                        >
+                          #{m.order} {m.title}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                   {canAttachArtifact && activeArtifacts.length === 0 && (
                     <p className="mb-3 text-sm text-yellow-400">
                       No deliverables attached for {openWorkMilestone?.title ?? "this milestone"} yet.
@@ -1110,6 +1136,48 @@ export default function DealDetailPage() {
                                 : ""}
                             </p>
                           )}
+                          {isClient &&
+                            ["work_submitted", "completed"].includes(ms.status) &&
+                            !ms.payout_reset_available && (
+                              <div className="mt-3 flex flex-wrap gap-2">
+                                <Button
+                                  size="sm"
+                                  onClick={() =>
+                                    handleAction(`approve-${ms.id}`, async () => {
+                                      await api.publicAcceptNextMilestone(
+                                        deal.share_token,
+                                        ms.id,
+                                        tokens!.access_token,
+                                      );
+                                    })
+                                  }
+                                  disabled={!!actionLoading}
+                                  isLoading={actionLoading === `approve-${ms.id}`}
+                                >
+                                  Approve &amp; Release M{ms.order}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    const reason = prompt("Reason for rejecting this work (required):");
+                                    if (!reason?.trim()) return;
+                                    void handleAction(`reject-${ms.id}`, async () => {
+                                      await api.publicRejectMilestone(
+                                        deal.share_token,
+                                        ms.id,
+                                        reason.trim(),
+                                        tokens!.access_token,
+                                      );
+                                    });
+                                  }}
+                                  disabled={!!actionLoading}
+                                  isLoading={actionLoading === `reject-${ms.id}`}
+                                >
+                                  Reject M{ms.order}
+                                </Button>
+                              </div>
+                            )}
                         </div>
                       ))}
                     </div>
