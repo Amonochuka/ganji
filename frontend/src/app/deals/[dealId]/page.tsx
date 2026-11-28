@@ -440,16 +440,27 @@ export default function DealDetailPage() {
     isFreelancer &&
     (milestones.length === 0 ? deal.status === "locked" : !!openWorkMilestone);
   const canSubmit = canAttachArtifact && activeArtifacts.length > 0;
+  const hasSubmittedMilestone = milestones.some((milestone) =>
+    ["work_submitted", "completed"].includes(milestone.status),
+  );
+  const effectiveEscrowStatus: DealStatus =
+    milestones.length > 0
+      ? openWorkMilestone && !hasSubmittedMilestone
+        ? "locked"
+        : hasSubmittedMilestone
+          ? "work_submitted"
+          : deal.status
+      : deal.status;
   const fundsHeld = ["locked", "work_submitted", "reviewing"].includes(
-    deal.status,
+    effectiveEscrowStatus,
   );
   const publicDealHref = `/public/deals/${deal.share_token}`;
   const escrowMessage =
-    deal.status === "locked"
+    effectiveEscrowStatus === "locked"
       ? isClient
         ? "Funds held in Lightning escrow. Ganji verified the hold."
-        : "Funds held in Lightning escrow. Ganji verified the hold; work can proceed."
-      : deal.status === "work_submitted"
+        : "Funds held in Lightning escrow. Ganji verified the hold; attach deliverables and submit work when ready."
+      : effectiveEscrowStatus === "work_submitted"
         ? "Work submitted. Funds remain held in escrow while the client reviews and approves payout."
         : "Work under review. Funds remain held in escrow while the client decides.";
   const canRotateLink = isFreelancer;
@@ -817,7 +828,8 @@ export default function DealDetailPage() {
                         Update Payee Invoice
                       </Button>
                     )}
-                    {deal.status === "awaiting_payment" && (
+                    {(deal.status === "awaiting_payment" ||
+                      milestones.some((m) => m.status === "awaiting_payment")) && (
                       <Button
                         variant="outline"
                         onClick={handleCheckPayment}
@@ -827,15 +839,17 @@ export default function DealDetailPage() {
                         Check Payment
                       </Button>
                     )}
-                    {(deal.status === "work_submitted" ||
-                      deal.status === "reviewing") && (
-                      <span className="flex items-center px-3 py-2 text-sm text-blue-300">
-                        {deal.status === "work_submitted"
-                          ? "Waiting for client approval."
-                          : "Client review in progress."}
-                      </span>
-                    )}
-                    {(deal.status === "work_submitted" ||
+                    {!openWorkMilestone &&
+                      (deal.status === "work_submitted" ||
+                        deal.status === "reviewing") && (
+                        <span className="flex items-center px-3 py-2 text-sm text-blue-300">
+                          {deal.status === "work_submitted"
+                            ? "Waiting for client approval."
+                            : "Client review in progress."}
+                        </span>
+                      )}
+                    {(deal.status === "locked" ||
+                      deal.status === "work_submitted" ||
                       deal.status === "released") && (
                       <>
                         <Button
@@ -976,14 +990,14 @@ export default function DealDetailPage() {
                         Review the delivered work
                       </p>
                       <p className="text-sm text-ink-300">
-                        Approving releases the already-held escrow to the
-                        freelancer; you are not charged again. Rejecting pauses
-                        payout for operator review; it does not refund you.
+                        {milestones.length > 0
+                          ? "Review and approve or reject each submitted milestone in the Milestones section below. Approving releases only that milestone's held escrow; rejecting pauses payout for operator review."
+                          : "Approving releases the already-held escrow to the freelancer; you are not charged again. Rejecting pauses payout for operator review; it does not refund you."}
                       </p>
                     </div>
                   )}
                   <div className="flex flex-wrap gap-3">
-                    {clientCanApprove && (
+                    {milestones.length === 0 && clientCanApprove && (
                       <Button
                         onClick={() =>
                           handleAction("approve", async () => {
@@ -1000,7 +1014,7 @@ export default function DealDetailPage() {
                         Approve & Release
                       </Button>
                     )}
-                    {clientCanReject && (
+                    {milestones.length === 0 && clientCanReject && (
                       <Button
                         variant="outline"
                         onClick={handleRejectWork}
