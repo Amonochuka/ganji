@@ -228,6 +228,9 @@ export default function PublicDealPage() {
   const canResetDealPayout = !!deal.payout_reset_available;
   const milestones = deal.milestones || [];
   const hasMilestones = milestones.length > 0;
+  const awaitingMilestone = milestones.find(
+    (ms) => ms.status === "awaiting_payment",
+  );
   const terminal = isPaid || isRefunded;
 
   return (
@@ -283,6 +286,34 @@ export default function PublicDealPage() {
               </div>
             )}
 
+            {!terminal && !isDisputed && awaitingMilestone && (
+              <div className="mb-6 p-4 rounded-lg border border-gold-500/40 bg-gold-500/10">
+                <p className="font-medium text-gold-400">
+                  {awaitingMilestone.order === 1
+                    ? "Fund M1 escrow"
+                    : `Fund next escrow (M${awaitingMilestone.order})`}
+                </p>
+                <p className="mt-1 text-sm text-ink-300">
+                  {awaitingMilestone.order === 1
+                    ? "Pay this invoice from any Lightning wallet, or use your linked wallet. Work starts only after the hold is verified."
+                    : `M${awaitingMilestone.order - 1} was released. Fund M${awaitingMilestone.order} separately before the freelancer starts this milestone.`}
+                </p>
+                <Button
+                  className="mt-3 w-full"
+                  onClick={() =>
+                    openFundDialog(
+                      awaitingMilestone.id,
+                      `milestone ${awaitingMilestone.order}`,
+                    )
+                  }
+                  isLoading={actionLoading === `fund-${awaitingMilestone.id}`}
+                  disabled={!!actionLoading}
+                >
+                  Fund {awaitingMilestone.order === 1 ? "M1" : "next"} escrow from linked wallet
+                </Button>
+              </div>
+            )}
+
             {actionError && <p className="mb-4 text-sm text-red-400">{actionError}</p>}
 
             {!authLoading && !tokens && !terminal && (
@@ -301,9 +332,11 @@ export default function PublicDealPage() {
             {!terminal && !isDisputed && (
               <div className="space-y-4">
                 <div className="p-4 rounded-lg bg-vault-raised border border-vault-border">
-                  <p className="text-xs text-ink-500 uppercase tracking-wide mb-2">Lightning Invoice (current escrow)</p>
+                  <p className="text-xs text-ink-500 uppercase tracking-wide mb-2">
+                    Lightning Invoice ({awaitingMilestone ? `M${awaitingMilestone.order} escrow` : "current escrow"})
+                  </p>
                   <p className="text-sm text-ink-300 mb-3">
-                    The invoice is ready. Copy it to pay from any Lightning wallet, or use the linked-wallet funding button below.
+                    The invoice is ready. Copy it to pay from any Lightning wallet, or use the linked-wallet funding button {awaitingMilestone ? "above" : "below"}.
                   </p>
                   <Button
                     variant="ghost"
@@ -364,7 +397,7 @@ export default function PublicDealPage() {
             <h2 className="font-display text-lg font-semibold text-ink-100 mb-1">Milestones</h2>
             <p className="text-xs text-ink-500 mb-4">
               {hasMilestones
-                ? "Review step-by-step. After approving M1, you can approve/start M2 (sequential per-milestone funding)."
+                ? "Review step-by-step. After approving M1, fund M2 escrow separately; then the freelancer can submit M2 work."
                 : "This single-step deal is shown as one final milestone."}
             </p>
             {hasMilestones ? (

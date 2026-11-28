@@ -59,7 +59,7 @@ export function MilestoneRow({
       {ms.completed_at && <p className="mt-1 text-xs text-ink-500 font-mono">Completed: {new Date(ms.completed_at).toLocaleString()}</p>}
       {needsFunding && (
         <div className="mt-3 p-3 rounded border border-gold-500/30 bg-gold-500/5">
-          <p className="text-xs text-ink-400 mb-2">Sequential hold invoice is ready for this milestone.</p>
+          <p className="text-xs text-ink-400 mb-2">A separate hold invoice is ready for M{ms.order}. Fund it before the freelancer starts this milestone.</p>
           <Button variant="ghost" size="sm" onClick={() => navigator.clipboard.writeText(ms.invoice || "")}>
             Copy invoice
           </Button>
@@ -70,7 +70,7 @@ export function MilestoneRow({
             isLoading={actionLoading === `fund-${ms.id}`}
             disabled={!!actionLoading}
           >
-            Fund from linked wallet
+            Fund M{ms.order} escrow from linked wallet
           </Button>
         </div>
       )}
@@ -94,13 +94,9 @@ export function MilestoneRow({
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" onClick={onAcceptNext} isLoading={actionLoading === `accept-${ms.id}`} disabled={!!actionLoading}>
             {ms.status === "released"
-              ? isLast
-                ? "Released (paid)"
-                : "Released — Start Next"
-              : ms.status === "completed"
-                ? isLast
-                  ? "Finalize payout"
-                  : "Release & Start Next"
+              ? "Released (paid)"
+              : ms.status === "completed" && isLast
+                ? "Finalize payout"
                 : "Approve / Release Milestone"}
           </Button>
           {ms.status !== "exited" && ms.status !== "rejected" && ms.status !== "released" && (
@@ -109,6 +105,9 @@ export function MilestoneRow({
             </Button>
           )}
         </div>
+      )}
+      {ms.status === "released" && !isLast && (
+        <p className="mt-2 text-xs text-gold-400">Next step: fund M{ms.order + 1} escrow.</p>
       )}
       {isLast && ms.status === "released" && <p className="mt-2 text-xs text-green-400">Final milestone released (paid).</p>}
       {ms.status === "completed" && <p className="mt-2 text-xs text-blue-400">Approved — payout pending (not paid until released).</p>}
