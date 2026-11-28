@@ -59,25 +59,30 @@ func (s *Service) UploadArtifact(ctx context.Context, userID, dealID, milestoneI
 		return nil, ErrForbidden
 	}
 
-	switch deal.Status {
-	case StatusReleased, StatusDisputed, StatusRefunded:
-		return nil, fmt.Errorf("%w: uploads are no longer allowed", ErrInvalidInput)
-	}
-
 	ms, err := s.repo.GetMilestonesByDeal(ctx, dealID)
 	if err != nil {
 		return nil, err
 	}
 	if len(ms) > 0 {
+		switch deal.Status {
+		case StatusReleased, StatusRefunded:
+			return nil, fmt.Errorf("%w: uploads are no longer allowed", ErrInvalidInput)
+		}
 		if strings.TrimSpace(milestoneID) == "" {
 			return nil, fmt.Errorf("%w: milestone id is required for artifact upload", ErrInvalidInput)
 		}
-		active := ActiveMilestone(ms)
-		if active == nil || (active.Status != MilestoneInProgress && active.Status != MilestoneFunded) {
-			return nil, fmt.Errorf("%w: no milestone is accepting deliverables", ErrInvalidTransition)
+		var target *Milestone
+		for i := range ms {
+			if ms[i].ID == milestoneID {
+				target = &ms[i]
+				break
+			}
 		}
-		if milestoneID != active.ID {
-			return nil, fmt.Errorf("%w: artifact must be attached to the active milestone", ErrInvalidInput)
+		if target == nil {
+			return nil, fmt.Errorf("%w: artifact must be attached to a milestone on this deal", ErrInvalidInput)
+		}
+		if target.Status != MilestoneInProgress && target.Status != MilestoneFunded {
+			return nil, fmt.Errorf("%w: milestone %d is not accepting deliverables", ErrInvalidTransition, target.Order)
 		}
 	} else {
 		switch deal.Status {

@@ -215,11 +215,18 @@ func (h *Handler) CheckPayment(c *gin.Context) {
 	})
 }
 
+type submitWorkRequest struct {
+	MilestoneID string `json:"milestone_id"`
+}
+
 func (h *Handler) SubmitWork(c *gin.Context) {
 	userID := c.GetString("userID")
 	dealID := c.Param("dealID")
 
-	deal, err := h.service.SubmitWork(c.Request.Context(), userID, dealID)
+	var req submitWorkRequest
+	_ = c.ShouldBindJSON(&req)
+
+	deal, err := h.service.SubmitMilestoneWork(c.Request.Context(), userID, dealID, strings.TrimSpace(req.MilestoneID))
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidInput),
@@ -227,7 +234,7 @@ func (h *Handler) SubmitWork(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
 		case errors.Is(err, ErrForbidden):
 			c.JSON(http.StatusForbidden, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrDealNotFound):
+		case errors.Is(err, ErrDealNotFound), errors.Is(err, ErrMilestoneNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{
@@ -239,7 +246,7 @@ func (h *Handler) SubmitWork(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "work submitted",
-		"deal":    deal.View(),
+		"deal":    h.service.dealViewWithMilestones(c.Request.Context(), deal),
 	})
 }
 
