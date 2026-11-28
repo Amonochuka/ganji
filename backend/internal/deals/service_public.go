@@ -59,7 +59,9 @@ func (s *Service) GetPublicDeal(ctx context.Context, shareToken string) (*Public
 			activeStatus = StatusAwaitingPayment
 		case MilestoneDisputed, MilestoneRejected:
 			activeStatus = StatusDisputed
-		case MilestoneWorkSubmitted, MilestoneCompleted, MilestoneFunded, MilestoneInProgress:
+		case MilestoneFunded, MilestoneInProgress:
+			activeStatus = StatusLocked
+		case MilestoneWorkSubmitted, MilestoneCompleted:
 			activeStatus = StatusWorkSubmitted
 		}
 	} else if len(ms) > 0 {

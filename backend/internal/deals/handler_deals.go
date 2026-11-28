@@ -211,7 +211,7 @@ func (h *Handler) CheckPayment(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"deal": deal.View(),
+		"deal": h.service.dealViewWithMilestones(c.Request.Context(), deal),
 	})
 }
 
