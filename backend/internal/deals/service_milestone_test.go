@@ -1014,13 +1014,20 @@ func TestSubmitWorkMilestoneModeRequiresArtifact(t *testing.T) {
 		delete(repo.milestones, k)
 	}
 	repo.milestones["ms-1"] = escrowMilestone(deal.ID, "ms-1", 1, MilestoneInProgress)
-	// No artifacts on the deal -> must fail with invalid input.
+	// No artifacts on the active milestone -> must fail with invalid input.
 	_, err := service.SubmitWork(context.Background(), "freelancer-1", deal.ID)
 	if !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected invalid input for submit without artifact, got %v", err)
 	}
-	// Add evidence -> submit succeeds and the milestone moves to submitted.
-	repo.artifacts[deal.ID] = []Artifact{{ID: "artifact-1", DealID: deal.ID, Kind: ArtifactSourceCode}}
+	// An artifact from a previous milestone must not satisfy this one.
+	staleMilestoneID := "ms-old"
+	repo.artifacts[deal.ID] = []Artifact{{ID: "stale-artifact", DealID: deal.ID, MilestoneID: &staleMilestoneID, Kind: ArtifactSourceCode}}
+	if _, err := service.SubmitWork(context.Background(), "freelancer-1", deal.ID); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected stale artifact to be rejected, got %v", err)
+	}
+	// Add evidence for the active milestone -> submit succeeds and the milestone moves to submitted.
+	activeMilestoneID := "ms-1"
+	repo.artifacts[deal.ID] = append(repo.artifacts[deal.ID], Artifact{ID: "artifact-1", DealID: deal.ID, MilestoneID: &activeMilestoneID, Kind: ArtifactSourceCode})
 	got, err := service.SubmitWork(context.Background(), "freelancer-1", deal.ID)
 	if err != nil {
 		t.Fatalf("SubmitWork with artifact: %v", err)

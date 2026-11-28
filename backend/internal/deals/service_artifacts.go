@@ -16,12 +16,14 @@ import (
 // Artifacts
 //
 // UploadArtifact persists a deliverable (the file) for a deal and records its
-// storage reference. Only the freelancer can upload, and only while the deal
-// is still open to the work — once submitted (or released/disputed/refunded)
-// the deliverable set is frozen. The file is streamed straight into storage:
-// the reader is size-capped so an oversized upload is rejected without a byte
-// being committed. If the DB record cannot be written afterwards, the
-// just-saved blob is best-effort deleted so storage never accumulates orphans.
+// storage reference. Only the freelancer can upload, and only while the active
+// work is still open — once submitted (or released/disputed/refunded) that
+// milestone's deliverable set is frozen. In milestone mode the upload must name
+// the active milestone, so M2 cannot reuse M1's artifacts. The file is streamed
+// straight into storage: the reader is size-capped so an oversized upload is
+// rejected without a byte being committed. If the DB record cannot be written
+// afterwards, the just-saved blob is best-effort deleted so storage never
+// accumulates orphans.
 func (s *Service) MaxUploadBytes() int64 {
 	if s.maxUploadBytes <= 0 {
 		return 0
@@ -29,7 +31,7 @@ func (s *Service) MaxUploadBytes() int64 {
 	return s.maxUploadBytes
 }
 
-func (s *Service) UploadArtifact(ctx context.Context, userID, dealID string, kind ArtifactKind, filename string, r io.Reader) (*Artifact, error) {
+func (s *Service) UploadArtifact(ctx context.Context, userID, dealID, milestoneID string, kind ArtifactKind, filename string, r io.Reader) (*Artifact, error) {
 	if s.storage == nil {
 		return nil, fmt.Errorf("%w: artifact storage is not configured", ErrInvalidInput)
 	}
@@ -57,15 +59,35 @@ func (s *Service) UploadArtifact(ctx context.Context, userID, dealID string, kin
 		return nil, ErrForbidden
 	}
 
-	// TEMP: Allow uploads before LNBits escrow integration.
-	// Remove this once deals automatically transition to StatusLocked after payment.
 	switch deal.Status {
-	case StatusWorkSubmitted,
-		StatusReviewing,
-		StatusReleased,
-		StatusDisputed,
-		StatusRefunded:
+	case StatusReleased, StatusDisputed, StatusRefunded:
 		return nil, fmt.Errorf("%w: uploads are no longer allowed", ErrInvalidInput)
+	}
+
+	ms, err := s.repo.GetMilestonesByDeal(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if len(ms) > 0 {
+		if strings.TrimSpace(milestoneID) == "" {
+			return nil, fmt.Errorf("%w: milestone id is required for artifact upload", ErrInvalidInput)
+		}
+		active := ActiveMilestone(ms)
+		if active == nil || (active.Status != MilestoneInProgress && active.Status != MilestoneFunded) {
+			return nil, fmt.Errorf("%w: no milestone is accepting deliverables", ErrInvalidTransition)
+		}
+		if milestoneID != active.ID {
+			return nil, fmt.Errorf("%w: artifact must be attached to the active milestone", ErrInvalidInput)
+		}
+	} else {
+		switch deal.Status {
+		case StatusWorkSubmitted,
+			StatusReviewing,
+			StatusReleased,
+			StatusDisputed,
+			StatusRefunded:
+			return nil, fmt.Errorf("%w: uploads are no longer allowed", ErrInvalidInput)
+		}
 	}
 
 	key, err := artifactStorageKey(dealID, filename)
@@ -86,6 +108,9 @@ func (s *Service) UploadArtifact(ctx context.Context, userID, dealID string, kin
 	}
 
 	artifact := &Artifact{DealID: dealID, Kind: kind, StorageKey: key}
+	if milestoneID != "" {
+		artifact.MilestoneID = &milestoneID
+	}
 	if err := s.repo.CreateArtifact(ctx, artifact); err != nil {
 		_ = s.storage.Delete(ctx, key) // best-effort cleanup on DB failure
 		return nil, err

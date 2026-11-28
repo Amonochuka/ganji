@@ -43,8 +43,9 @@ func (h *Handler) CreateArtifact(c *gin.Context) {
 	}
 
 	var (
-		kind    ArtifactKind
-		hasKind bool
+		kind        ArtifactKind
+		milestoneID string
+		hasKind     bool
 	)
 	for {
 		part, err := reader.NextPart()
@@ -71,6 +72,14 @@ func (h *Handler) CreateArtifact(c *gin.Context) {
 			}
 			kind = ArtifactKind(strings.TrimSpace(string(b)))
 			hasKind = true
+		case "milestone_id":
+			b, err := io.ReadAll(io.LimitReader(part, maxKindFieldBytes))
+			part.Close()
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid milestone id"})
+				return
+			}
+			milestoneID = strings.TrimSpace(string(b))
 		case "artifact":
 			filename := part.FileName()
 			if filename == "" {
@@ -84,7 +93,7 @@ func (h *Handler) CreateArtifact(c *gin.Context) {
 				return
 			}
 
-			artifact, err := h.service.UploadArtifact(c.Request.Context(), userID, dealID, kind, filename, part)
+			artifact, err := h.service.UploadArtifact(c.Request.Context(), userID, dealID, milestoneID, kind, filename, part)
 			part.Close()
 			if err != nil {
 				switch {

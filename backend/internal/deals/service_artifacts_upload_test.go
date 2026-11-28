@@ -42,6 +42,7 @@ func TestUploadArtifactStreamsToStorage(t *testing.T) {
 		context.Background(),
 		"freelancer-1",
 		deal.ID,
+		"deal-1-m1",
 		ArtifactSourceCode,
 		"patch.txt",
 		strings.NewReader("my delivered patch\n"),
@@ -97,6 +98,7 @@ func TestUploadArtifactRejectsOversizeAndLeavesNoBlob(t *testing.T) {
 		context.Background(),
 		"freelancer-1",
 		deal.ID,
+		"deal-1-m1",
 		ArtifactSourceFile,
 		"big.zip",
 		strings.NewReader(strings.Repeat("x", 100)),
@@ -116,9 +118,24 @@ func TestUploadArtifactRejectsNonOwner(t *testing.T) {
 
 	service, _ := newTestServiceWithStorage(t, repo, 1024)
 
-	_, err := service.UploadArtifact(context.Background(), "someone-else", "deal-1", ArtifactSourceCode, "a.txt", strings.NewReader("x"))
+	_, err := service.UploadArtifact(context.Background(), "someone-else", "deal-1", "", ArtifactSourceCode, "a.txt", strings.NewReader("x"))
 	if !errors.Is(err, ErrForbidden) {
 		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+}
+
+func TestUploadArtifactRequiresActiveMilestone(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+
+	service, _ := newTestServiceWithStorage(t, repo, 1024)
+
+	if _, err := service.UploadArtifact(context.Background(), "freelancer-1", deal.ID, "", ArtifactSourceCode, "a.txt", strings.NewReader("x")); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput when milestone id is missing, got %v", err)
+	}
+	staleMilestoneID := "deal-1-m0"
+	if _, err := service.UploadArtifact(context.Background(), "freelancer-1", deal.ID, staleMilestoneID, ArtifactSourceCode, "a.txt", strings.NewReader("x")); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for a stale milestone id, got %v", err)
 	}
 }
 
@@ -129,7 +146,7 @@ func TestUploadArtifactRejectsAfterSubmission(t *testing.T) {
 
 	service, _ := newTestServiceWithStorage(t, repo, 1024)
 
-	_, err := service.UploadArtifact(context.Background(), "freelancer-1", "deal-1", ArtifactSourceCode, "a.txt", strings.NewReader("x"))
+	_, err := service.UploadArtifact(context.Background(), "freelancer-1", "deal-1", "deal-1-m1", ArtifactSourceCode, "a.txt", strings.NewReader("x"))
 	if !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for closed deal, got %v", err)
 	}
@@ -141,7 +158,7 @@ func TestUploadArtifactRejectsInvalidKind(t *testing.T) {
 
 	service, _ := newTestServiceWithStorage(t, repo, 1024)
 
-	_, err := service.UploadArtifact(context.Background(), "freelancer-1", "deal-1", "video", "a.txt", strings.NewReader("x"))
+	_, err := service.UploadArtifact(context.Background(), "freelancer-1", "deal-1", "", "video", "a.txt", strings.NewReader("x"))
 	if !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for bad kind, got %v", err)
 	}
@@ -153,7 +170,7 @@ func TestUploadArtifactWithoutStorage(t *testing.T) {
 
 	service := NewService(repo, &lnbits.Client{})
 
-	_, err := service.UploadArtifact(context.Background(), "freelancer-1", "deal-1", ArtifactSourceCode, "a.txt", strings.NewReader("x"))
+	_, err := service.UploadArtifact(context.Background(), "freelancer-1", "deal-1", "deal-1-m1", ArtifactSourceCode, "a.txt", strings.NewReader("x"))
 	if !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput when storage is missing, got %v", err)
 	}
@@ -165,6 +182,7 @@ func uploadHelper(t *testing.T, service *Service, dealID string, content string)
 		context.Background(),
 		"freelancer-1",
 		dealID,
+		dealID+"-m1",
 		ArtifactSourceCode,
 		"patch.txt",
 		strings.NewReader(content),

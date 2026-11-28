@@ -91,9 +91,10 @@ export const api = {
     return this.get<{ artifacts: Artifact[] }>(`/deals/${dealId}/artifacts`, token);
   },
 
-  uploadArtifact(dealId: string, kind: ArtifactKind, file: File, token: string) {
+  uploadArtifact(dealId: string, kind: ArtifactKind, file: File, token: string, milestoneId?: string) {
     const form = new FormData();
     form.append("kind", kind);
+    if (milestoneId) form.append("milestone_id", milestoneId);
     form.append("artifact", file, file.name);
     return this.post<{ artifact: Artifact }>(`/deals/${dealId}/artifacts`, form, token);
   },

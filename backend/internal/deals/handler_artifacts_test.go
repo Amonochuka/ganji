@@ -39,6 +39,7 @@ func uploadFixture(t *testing.T, service *Service, dealID, content string) *Arti
 		context.Background(),
 		"freelancer-1",
 		dealID,
+		dealID+"-m1",
 		ArtifactSourceCode,
 		"patch.txt",
 		strings.NewReader(content),
@@ -68,6 +69,9 @@ func TestCreateArtifactMultipartUpload(t *testing.T) {
 	if err := w.WriteField("kind", string(ArtifactSourceCode)); err != nil {
 		t.Fatalf("write kind: %v", err)
 	}
+	if err := w.WriteField("milestone_id", "deal-1-m1"); err != nil {
+		t.Fatalf("write milestone id: %v", err)
+	}
 	part, err := w.CreateFormFile("artifact", "patch.txt")
 	if err != nil {
 		t.Fatalf("create form file: %v", err)
@@ -87,6 +91,14 @@ func TestCreateArtifactMultipartUpload(t *testing.T) {
 	}
 	if !bytes.Contains(resp.Body.Bytes(), []byte(`"storage_key":"deals/deal-1/`)) {
 		t.Errorf("expected a generated storage key in the response, got %s", resp.Body.String())
+	}
+
+	arts, err := repo.ListArtifactsByDeal(context.Background(), "deal-1", nil)
+	if err != nil || len(arts) != 1 {
+		t.Fatalf("expected one recorded artifact, got %d (err=%v)", len(arts), err)
+	}
+	if arts[0].MilestoneID == nil || *arts[0].MilestoneID != "deal-1-m1" {
+		t.Errorf("expected artifact on deal-1-m1, got %v", arts[0].MilestoneID)
 	}
 
 	if n := fileCount(root); n != 1 {
@@ -111,6 +123,9 @@ func TestCreateArtifactRejectsMissingFile(t *testing.T) {
 	w := multipart.NewWriter(&body)
 	if err := w.WriteField("kind", string(ArtifactSourceCode)); err != nil {
 		t.Fatalf("write kind: %v", err)
+	}
+	if err := w.WriteField("milestone_id", "deal-1-m1"); err != nil {
+		t.Fatalf("write milestone id: %v", err)
 	}
 	w.Close()
 
@@ -142,6 +157,9 @@ func TestCreateArtifactStreamsAndRejectsOversizedFile(t *testing.T) {
 	w := multipart.NewWriter(&body)
 	if err := w.WriteField("kind", string(ArtifactSourceCode)); err != nil {
 		t.Fatalf("write kind: %v", err)
+	}
+	if err := w.WriteField("milestone_id", "deal-1-m1"); err != nil {
+		t.Fatalf("write milestone id: %v", err)
 	}
 	part, err := w.CreateFormFile("artifact", "huge.bin")
 	if err != nil {
@@ -187,6 +205,9 @@ func TestCreateArtifactRequiresKindBeforeFile(t *testing.T) {
 	_, _ = part.Write([]byte("x"))
 	if err := w.WriteField("kind", string(ArtifactSourceCode)); err != nil {
 		t.Fatalf("write kind: %v", err)
+	}
+	if err := w.WriteField("milestone_id", "deal-1-m1"); err != nil {
+		t.Fatalf("write milestone id: %v", err)
 	}
 	w.Close()
 
@@ -268,6 +289,9 @@ func TestCreateArtifactNonPartyForbidden(t *testing.T) {
 	w := multipart.NewWriter(&body)
 	if err := w.WriteField("kind", string(ArtifactSourceCode)); err != nil {
 		t.Fatalf("write kind: %v", err)
+	}
+	if err := w.WriteField("milestone_id", "deal-1-m1"); err != nil {
+		t.Fatalf("write milestone id: %v", err)
 	}
 	part, err := w.CreateFormFile("artifact", "patch.txt")
 	if err != nil {

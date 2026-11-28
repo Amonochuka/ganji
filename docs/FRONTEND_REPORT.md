@@ -50,7 +50,7 @@
 - `createDeal(data, token)` → `POST /deals` (`data.milestones?` supported)
 - `getDeal(id, token)` → `GET /deals/:id`
 - `listArtifacts(id, token)` → `GET /deals/:id/artifacts`
-- `uploadArtifact(id, kind, file, token)` → `POST /deals/:id/artifacts` (multipart)
+- `uploadArtifact(id, kind, file, token, milestoneId?)` → `POST /deals/:id/artifacts` (multipart; milestone mode sends `milestone_id`)
 - `downloadArtifact(id, artifactId, token)` → `GET /deals/:id/artifacts/:artifactID/download`
 - `deleteArtifact(id, artifactId, token)` → `DELETE /deals/:id/artifacts/:artifactID`
 - `submitWork(id, token)` → `POST /deals/:id/submit` (milestone mode: submits the active milestone via the same endpoint)

@@ -477,7 +477,7 @@ Protected. Asks a linked wallet to create a regular LNbits invoice (e.g. for the
 
 Freelancer marks their work as delivered (requires at least one artifact). Legal only from `locked` (**Funds Held**) — work submission requires accepted-hold-verified funds; `awaiting_payment` cannot submit.
 
-In milestone mode, submit targets the active milestone (`funded`/`in_progress`, or an already `work_submitted` milestone) and sets the deal to `work_submitted`; an `awaiting_payment` milestone blocks submit with "awaiting payment before work can be submitted". Milestone-mode submit also requires at least one deal-level artifact, same as the legacy flow. Per-milestone artifact scoping is a follow-up — artifacts may carry a `milestone_id` tag; listers can filter by it via `ListArtifactsByDeal(dealID, milestoneID)`.
+In milestone mode, submit targets the active milestone (`funded`/`in_progress`, or an already `work_submitted` milestone) and sets the deal to `work_submitted`; an `awaiting_payment` milestone blocks submit with "awaiting payment before work can be submitted". Milestone-mode submit requires at least one artifact tagged to that active milestone; artifacts from earlier milestones stay on the deal for the client/CV record but cannot satisfy the next milestone.
 
 **Response `200`**
 ```json
@@ -683,18 +683,20 @@ All artifact endpoints require auth. Ownership is enforced via the parent deal.
 Upload an artifact (source code or file) as a **multipart form**. The file is
 streamed to the storage backend (`STORAGE_PATH`, local disk by default); the DB
 row records the generated storage key. Only the freelancer can upload, and only
-while the deal is still open to work (not after `work_submitted` /
-`reviewing` / `released` / `disputed` / `refunded`).
+while the active milestone/deal is still open to work (never after `released` /
+`disputed` / `refunded`). In milestone mode the upload must name the active
+milestone, so M2 cannot reuse M1's artifacts.
 
 **Request** — `multipart/form-data`
 | Fields |
 |---|
 | `kind` — `"source_code"` or `"source_file"` (required, must precede the file part) |
+| `milestone_id` — active milestone UUID (required in milestone mode, must precede the file part) |
 | `artifact` — the file itself (required) |
 
-The body is **streamed** (not buffered). The `kind` field must be sent before
-the file part — the file is consumed the moment it is seen, so there is no
-reordering. Uploads larger than `MAX_UPLOAD_BYTES` (default 10 MB) are
+The body is **streamed** (not buffered). The `kind` and `milestone_id` fields
+must be sent before the file part — the file is consumed the moment it is seen,
+so there is no reordering. Uploads larger than `MAX_UPLOAD_BYTES` (default 10 MB) are
 rejected with `400` and no blob is committed; a request whose total body
 exceeds the cap plus 1 MiB of multipart envelope is rejected with `413`.
 
@@ -704,6 +706,7 @@ exceeds the cap plus 1 MiB of multipart envelope is rejected with `413`.
   "artifact": {
     "id": "uuid",
     "deal_id": "uuid",
+    "milestone_id": "uuid",
     "kind": "source_code",
     "storage_key": "deals/<dealID>/<32-hex-random><sanitized-extension>",
     "uploaded_at": "2026-08-26T12:00:00Z"

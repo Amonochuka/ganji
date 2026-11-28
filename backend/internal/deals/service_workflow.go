@@ -78,12 +78,10 @@ func (s *Service) SubmitWork(ctx context.Context, userID, dealID string) (*Deal,
 			}
 			return nil, fmt.Errorf("%w: no active milestone to submit", ErrInvalidTransition)
 		}
-		// Milestone-mode submit requires evidence, same as the legacy
-		// single-hold flow. Per-milestone artifact scoping (milestone_id on
-		// artifacts) is a follow-up; the deal-level gate closes the current
-		// bypass so work cannot be submitted with zero artifacts. Artifacts
-		// are anchored to the freelancer's CV at deal release.
-		artifacts, err := s.repo.ListArtifactsByDeal(ctx, dealID, nil)
+		// Milestone-mode submit requires fresh evidence for the active
+		// milestone. Artifacts from earlier milestones stay on the deal for
+		// the client/CV record but cannot satisfy the next milestone's submit.
+		artifacts, err := s.repo.ListArtifactsByDeal(ctx, dealID, &ms[idx].ID)
 		if err != nil {
 			return nil, fmt.Errorf("checking submitted artifacts: %w", err)
 		}

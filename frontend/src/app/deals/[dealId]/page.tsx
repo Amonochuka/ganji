@@ -57,6 +57,23 @@ export default function DealDetailPage() {
   const [roleHint, setRoleHint] = useState<"client" | "freelancer" | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const openWorkMilestone = milestones.find((milestone) =>
+    ["funded", "in_progress"].includes(milestone.status),
+  );
+  const activeArtifactMilestone = milestones.find((milestone) =>
+    ["funded", "in_progress", "work_submitted", "completed"].includes(
+      milestone.status,
+    ),
+  );
+  const activeArtifacts =
+    milestones.length === 0
+      ? artifacts
+      : artifacts.filter(
+          (artifact) =>
+            !!activeArtifactMilestone &&
+            artifact.milestone_id === activeArtifactMilestone.id,
+        );
+
   useEffect(() => {
     const value = new URLSearchParams(window.location.search).get("role");
     setRoleHint(value === "client" || value === "freelancer" ? value : null);
@@ -152,6 +169,7 @@ export default function DealDetailPage() {
         "source_file",
         file,
         tokens!.access_token,
+        openWorkMilestone?.id,
       );
       setWorkLink("");
     });
@@ -169,6 +187,7 @@ export default function DealDetailPage() {
         artifactKind,
         file,
         tokens!.access_token,
+        openWorkMilestone?.id,
       );
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -409,8 +428,10 @@ export default function DealDetailPage() {
           : "freelancer";
   const isFreelancer = viewerRole === "freelancer" && canViewAsFreelancer;
   const isClient = viewerRole === "client" && canViewAsClient;
-  const canAttachArtifact = isFreelancer && deal.status === "locked";
-  const canSubmit = canAttachArtifact && artifacts.length > 0;
+  const canAttachArtifact =
+    isFreelancer &&
+    (milestones.length === 0 ? deal.status === "locked" : !!openWorkMilestone);
+  const canSubmit = canAttachArtifact && activeArtifacts.length > 0;
   const fundsHeld = ["locked", "work_submitted", "reviewing"].includes(
     deal.status,
   );
@@ -585,8 +606,13 @@ export default function DealDetailPage() {
               {(isFreelancer || isClient || artifacts.length > 0) && (
                 <div className="vault-card p-6 vault-seam">
                   <h2 className="font-display text-lg font-semibold text-ink-100 mb-4">
-                    Deliverables
+                    Deliverables{openWorkMilestone ? ` — ${openWorkMilestone.title}` : ""}
                   </h2>
+                  {canAttachArtifact && activeArtifacts.length === 0 && (
+                    <p className="mb-3 text-sm text-yellow-400">
+                      No deliverables attached for {openWorkMilestone?.title ?? "this milestone"} yet.
+                    </p>
+                  )}
                   {canAttachArtifact && (
                     <div className="space-y-4 mb-6">
                       <div className="space-y-2">
@@ -677,7 +703,8 @@ export default function DealDetailPage() {
                               {artifact.storage_key.split("/").pop()}
                             </p>
                             <p className="text-xs text-ink-500">
-                              {artifact.kind} •{" "}
+                              {milestones.find((milestone) => milestone.id === artifact.milestone_id)?.title ?? "Deal"}{" "}
+                              • {artifact.kind} •{" "}
                               {new Date(artifact.uploaded_at).toLocaleString()}
                             </p>
                           </div>
@@ -691,7 +718,10 @@ export default function DealDetailPage() {
                             >
                               Download
                             </Button>
-                            {canAttachArtifact && (
+                            {canAttachArtifact &&
+                              (!activeArtifactMilestone ||
+                                artifact.milestone_id ===
+                                  activeArtifactMilestone.id) && (
                               <Button
                                 variant="danger"
                                 size="sm"
@@ -709,10 +739,9 @@ export default function DealDetailPage() {
                       ))}
                     </ul>
                   )}
-                  {canAttachArtifact && artifacts.length === 0 && (
+                  {canAttachArtifact && activeArtifacts.length === 0 && (
                     <p className="mt-3 text-xs text-yellow-400">
-                      Attach at least one deliverable before clicking Submit
-                      Work.
+                      Attach at least one deliverable for {openWorkMilestone?.title ?? "this deal"} before clicking Submit Work.
                     </p>
                   )}
                 </div>
@@ -726,7 +755,7 @@ export default function DealDetailPage() {
                   <div className="flex flex-wrap gap-3">
                     {canAttachArtifact && !canSubmit && (
                       <span className="flex items-center px-3 py-2 text-sm text-ink-500">
-                        Submit Work unlocks after a deliverable is attached.
+                        Submit Work unlocks after a deliverable is attached for {openWorkMilestone?.title ?? "this deal"}.
                       </span>
                     )}
                     {canSubmit && (
@@ -735,7 +764,7 @@ export default function DealDetailPage() {
                         disabled={actionLoading === "submit work"}
                         isLoading={actionLoading === "submit work"}
                       >
-                        Submit Work
+                        Submit Work{openWorkMilestone ? ` for ${openWorkMilestone.title}` : ""}
                       </Button>
                     )}
                     {canRotateLink && (
