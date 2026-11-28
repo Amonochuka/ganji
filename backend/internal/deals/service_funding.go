@@ -2,6 +2,7 @@ package deals
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -90,9 +91,9 @@ func (s *Service) fundMilestoneHold(ctx context.Context, deal *Deal, shareToken 
 		return nil, fmt.Errorf("%w: milestone %d is already %s", ErrInvalidTransition, m.Order, m.Status)
 	}
 
-	wallet := lnbits.NewClient(lnbits.Config{URL: walletURL, AdminKey: walletKey})
-	if _, err := wallet.PayInvoice(ctx, m.Invoice); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrWalletPaymentFailed, err)
+	m, err = s.payMilestoneHoldWithWallet(ctx, deal, m, walletURL, walletKey)
+	if err != nil {
+		return nil, err
 	}
 	accepted, err := s.waitForAcceptedHold(ctx, m.PreimageHash, m.AmountSats)
 	if err != nil {
@@ -107,8 +108,81 @@ func (s *Service) fundMilestoneHold(ctx context.Context, deal *Deal, shareToken 
 	if err := s.repo.UpdateMilestoneStatus(ctx, m.ID, MilestoneInProgress, nil); err != nil {
 		return nil, err
 	}
-	_, _ = s.repo.UpdateStatusIfCurrent(ctx, deal.ID, StatusAwaitingPayment, StatusLocked)
+	_, _ = s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
 	return s.GetPublicDeal(ctx, shareToken)
+}
+
+// PrepareMilestoneFunding generates the hold invoice for a pending milestone so
+// a client can fund it independently (for example, by copying the Lightning invoice).
+func (s *Service) PrepareMilestoneFunding(ctx context.Context, shareToken, milestoneID string) (*PublicDeal, error) {
+	if strings.TrimSpace(shareToken) == "" {
+		return nil, fmt.Errorf("%w: share token is required", ErrInvalidInput)
+	}
+	if strings.TrimSpace(milestoneID) == "" {
+		return nil, fmt.Errorf("%w: milestone id is required", ErrInvalidInput)
+	}
+	deal, err := s.repo.GetDealByShareToken(ctx, shareToken)
+	if err != nil {
+		return nil, err
+	}
+	return s.runFundExclusive(ctx, deal.ID, func() (*PublicDeal, error) {
+		m, err := s.repo.GetMilestoneByID(ctx, milestoneID)
+		if err != nil {
+			return nil, err
+		}
+		if m.DealID != deal.ID {
+			return nil, ErrMilestoneNotFound
+		}
+		if err := s.refreshMilestonePayment(ctx, m); err != nil {
+			return nil, fmt.Errorf("checking escrow hold: %w", err)
+		}
+		m, err = s.repo.GetMilestoneByID(ctx, milestoneID)
+		if err != nil {
+			return nil, err
+		}
+		if m.Status == MilestoneAwaitingPayment && m.CheckingID != "" && m.Invoice != "" {
+			return s.GetPublicDeal(ctx, shareToken)
+		}
+		if m.Status != MilestonePending && m.Status != MilestoneAwaitingPayment {
+			return nil, fmt.Errorf("%w: milestone %d is %s", ErrInvalidTransition, m.Order, m.Status)
+		}
+		if err := s.FundMilestone(ctx, deal, m); err != nil {
+			return nil, err
+		}
+		_, _ = s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
+		return s.GetPublicDeal(ctx, shareToken)
+	})
+}
+
+func (s *Service) payMilestoneHoldWithWallet(ctx context.Context, deal *Deal, m *Milestone, walletURL, walletKey string) (*Milestone, error) {
+	wallet := lnbits.NewClient(lnbits.Config{URL: walletURL, AdminKey: walletKey})
+	if _, err := wallet.PayInvoice(ctx, m.Invoice); err != nil {
+		if !errors.Is(err, lnbits.ErrPayoutRefused) {
+			return nil, fmt.Errorf("%w: %w", ErrWalletPaymentFailed, err)
+		}
+		accepted, checkErr := s.acceptedHolds.IsAcceptedHold(ctx, m.PreimageHash, m.AmountSats)
+		if checkErr != nil {
+			return nil, fmt.Errorf("checking hold after refused payment: %w", checkErr)
+		}
+		if accepted {
+			return m, nil
+		}
+		if m.PreimageHash != "" {
+			_, _ = s.lnbits.CancelHold(ctx, m.PreimageHash)
+		}
+		if err := s.FundMilestone(ctx, deal, m); err != nil {
+			return nil, fmt.Errorf("refreshing stale escrow hold: %w", err)
+		}
+		refreshed, err := s.repo.GetMilestoneByID(ctx, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := wallet.PayInvoice(ctx, refreshed.Invoice); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrWalletPaymentFailed, err)
+		}
+		return refreshed, nil
+	}
+	return m, nil
 }
 
 func (s *Service) waitForAcceptedHold(ctx context.Context, paymentHash string, amountSats int64) (bool, error) {

@@ -63,6 +63,35 @@ func TestDealResponsesRedactSecrets(t *testing.T) {
 	}
 }
 
+func TestPublicDealAuthorizationHandler(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-auth", "freelancer-1", "client@example.com")
+	deal.ShareToken = "share-auth"
+	h := NewHandler(newTestService(repo))
+
+	tests := []struct {
+		email string
+		want  int
+	}{
+		{"client@example.com", http.StatusOK},
+		{"freelancer@example.com", http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Params = gin.Params{{Key: "shareToken", Value: "share-auth"}}
+		c.Request = httptest.NewRequest(http.MethodGet, "/public/deals/share-auth/authorization", nil)
+		c.Set("email", tt.email)
+
+		h.PublicDealAuthorization(c)
+
+		if rec.Code != tt.want {
+			t.Fatalf("authorization for %s: got %d, want %d (%s)", tt.email, rec.Code, tt.want, rec.Body.String())
+		}
+	}
+}
+
 // TestListDealsResponsesRedactSecrets covers the list endpoint, which must map
 // every deal through the same redacted view.
 func TestRespondPublicDealErrorMapsPayoutFailures(t *testing.T) {

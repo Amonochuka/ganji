@@ -1351,7 +1351,7 @@ func (f *fakeDealRepo) UpdateDealStatusFromMilestones(ctx context.Context, dealI
 	if len(ms) == 0 {
 		return "", fmt.Errorf("%w: deal has no milestones", ErrInvalidTransition)
 	}
-	allReleased, allRefunded, anyDisputed, anySubmitted, anyFunded := true, true, false, false, false
+	allReleased, allRefunded, allTerminal, anyDisputed, anySubmitted, anyFunded := true, true, true, false, false, false
 	for i := range ms {
 		s := ms[i].Status
 		if s != MilestoneReleased {
@@ -1359,6 +1359,9 @@ func (f *fakeDealRepo) UpdateDealStatusFromMilestones(ctx context.Context, dealI
 		}
 		if s != MilestoneRefunded && s != MilestoneExited {
 			allRefunded = false
+		}
+		if s != MilestoneReleased && s != MilestoneRefunded && s != MilestoneExited {
+			allTerminal = false
 		}
 		if s == MilestoneDisputed || s == MilestoneRejected {
 			anyDisputed = true
@@ -1375,6 +1378,8 @@ func (f *fakeDealRepo) UpdateDealStatusFromMilestones(ctx context.Context, dealI
 		deal.Status = StatusReleased
 	case allRefunded:
 		deal.Status = StatusRefunded
+	case allTerminal:
+		deal.Status = StatusReleased
 	case anyDisputed:
 		deal.Status = StatusDisputed
 	case anySubmitted:
@@ -1589,8 +1594,8 @@ func TestFundDealWrapsWalletPaymentFailure(t *testing.T) {
 	defer escrow.Close()
 
 	wallet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"detail":"insufficient balance"}`))
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"detail":"upstream timeout"}`))
 	}))
 	defer wallet.Close()
 
@@ -1603,6 +1608,72 @@ func TestFundDealWrapsWalletPaymentFailure(t *testing.T) {
 	}
 	if repo.milestones[m.ID].Status != MilestoneAwaitingPayment {
 		t.Fatalf("failed payment must leave milestone awaiting payment, got %s", repo.milestones[m.ID].Status)
+	}
+}
+
+func TestFundDealRefreshesStaleHoldAfterDefiniteWalletRefusal(t *testing.T) {
+	allowLocalWalletURLsForTest(t)
+	repo := newFakeDealRepo()
+	deal := lockedDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+	deal.Status = StatusAwaitingPayment
+	m := addFundedMilestone(repo, deal, 1, 5000, MilestoneAwaitingPayment)
+	oldHash := m.PreimageHash
+	var cancelled []string
+
+	escrow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/v1/payments/cancel":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			cancelled = append(cancelled, body["payment_hash"].(string))
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		case r.URL.Path == "/api/v1/payments" && r.Method == http.MethodPost:
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			hash := body["payment_hash"].(string)
+			_, _ = w.Write([]byte(`{"checking_id":"chk-refreshed","payment_hash":"` + hash + `","payment_request":"lnbc-refreshed"}`))
+		default:
+			_, _ = w.Write([]byte(`{"paid":false}`))
+		}
+	}))
+	defer escrow.Close()
+
+	payAttempts := 0
+	wallet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		payAttempts++
+		if payAttempts == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"status":"failed","detail":"insufficient balance"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"checking_id":"out-1"}`))
+	}))
+	defer wallet.Close()
+
+	checker := &sequenceAcceptedHoldChecker{results: []bool{false, false, true}}
+	service := NewService(repo, lnbits.NewClient(lnbits.Config{URL: escrow.URL, APIKey: "invoice-key", AdminKey: "admin-key"}), WithAcceptedHoldChecker(checker))
+
+	publicDeal, err := service.FundDeal(context.Background(), deal.ShareToken, m.ID, wallet.URL, "wallet-admin-key")
+	if err != nil {
+		t.Fatalf("expected stale hold to be refreshed and funded, got %v", err)
+	}
+	if payAttempts != 2 {
+		t.Fatalf("expected two wallet payment attempts, got %d", payAttempts)
+	}
+	if len(cancelled) != 1 || cancelled[0] != oldHash {
+		t.Fatalf("expected stale hold %q to be cancelled, got %v", oldHash, cancelled)
+	}
+	stored := repo.milestones[m.ID]
+	if stored.Invoice != "lnbc-refreshed" {
+		t.Fatalf("expected refreshed hold invoice, got %q", stored.Invoice)
+	}
+	if stored.Status != MilestoneInProgress {
+		t.Fatalf("expected refreshed milestone in progress, got %s", stored.Status)
+	}
+	if publicDeal.Status != StatusWorkSubmitted {
+		t.Fatalf("expected locked deal view, got %s", publicDeal.Status)
 	}
 }
 

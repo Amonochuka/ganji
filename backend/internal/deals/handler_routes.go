@@ -29,6 +29,7 @@ func RegisterPublicRoutes(router gin.IRouter, h *Handler) {
 	public.GET("/deals/:shareToken", h.GetPublicDeal)
 	public.GET("/deals/:shareToken/milestones", h.PublicListMilestones)
 	public.POST("/deals/:shareToken/fund", h.FundDeal)
+	public.POST("/deals/:shareToken/milestones/:milestoneID/prepare", h.PublicPrepareMilestone)
 	public.POST("/deals/:shareToken/approve", h.PublicApproveDeal)
 	public.POST("/deals/:shareToken/payout/reset", h.PublicResetPayout)
 	public.POST("/deals/:shareToken/milestones/:milestoneID/accept-next", h.PublicAcceptNextMilestone)

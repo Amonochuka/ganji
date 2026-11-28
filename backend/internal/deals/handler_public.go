@@ -75,6 +75,18 @@ func (h *Handler) FundDeal(c *gin.Context) {
 	})
 }
 
+func (h *Handler) PublicPrepareMilestone(c *gin.Context) {
+	deal, err := h.service.PrepareMilestoneFunding(c.Request.Context(), c.Param("shareToken"), c.Param("milestoneID"))
+	if err != nil {
+		respondPublicDealError(c, err, "public prepare milestone")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"message": "milestone hold invoice ready",
+		"deal":    deal,
+	})
+}
+
 func (h *Handler) GetPublicDeal(c *gin.Context) {
 	shareToken := c.Param("shareToken")
 
@@ -96,6 +108,13 @@ func (h *Handler) GetPublicDeal(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"deal": deal,
 	})
+}
+
+func (h *Handler) PublicDealAuthorization(c *gin.Context) {
+	if !h.authorizePublicClient(c) {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"authorized": true})
 }
 
 func (h *Handler) PublicApproveDeal(c *gin.Context) {
