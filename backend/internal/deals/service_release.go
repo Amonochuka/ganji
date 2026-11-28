@@ -45,7 +45,7 @@ func (s *Service) ApproveDeal(ctx context.Context, email, dealID string) (*Deal,
 	idx := -1
 	for i := range ms {
 		st := ms[i].Status
-		if st == MilestoneWorkSubmitted || st == MilestoneInProgress || st == MilestoneFunded || st == MilestoneCompleted {
+		if st == MilestoneWorkSubmitted || st == MilestoneCompleted {
 			idx = i
 			break
 		}
@@ -55,6 +55,12 @@ func (s *Service) ApproveDeal(ctx context.Context, email, dealID string) (*Deal,
 			if ms[i].Status == MilestoneDisputed || ms[i].Status == MilestoneRejected {
 				return nil, fmt.Errorf("%w: milestone %d is under review/dispute; independent resolution required", ErrInvalidTransition, ms[i].Order)
 			}
+			if ms[i].Status == MilestoneInProgress || ms[i].Status == MilestoneFunded {
+				return nil, fmt.Errorf("%w: milestone %d is awaiting work submission", ErrInvalidTransition, ms[i].Order)
+			}
+			if ms[i].Status == MilestoneAwaitingPayment || ms[i].Status == MilestonePending {
+				return nil, fmt.Errorf("%w: milestone %d is not funded/submitted for approval", ErrInvalidTransition, ms[i].Order)
+			}
 		}
 		return nil, fmt.Errorf("%w: no milestone available for approval", ErrInvalidTransition)
 	}
@@ -63,21 +69,12 @@ func (s *Service) ApproveDeal(ctx context.Context, email, dealID string) (*Deal,
 		return nil, err
 	}
 	rel, _ := s.repo.GetMilestoneByID(ctx, target.ID)
-	if idx+1 < len(ms) {
-		next := ms[idx+1]
-		if rel != nil && rel.Status == MilestoneReleased && next.CheckingID == "" && next.AmountSats > 0 && next.Status != MilestoneReleased && next.Status != MilestoneExited && next.Status != MilestoneRefunded {
-			_ = s.FundMilestone(ctx, deal, &next)
-		} else if next.Status == MilestonePending {
-			_ = s.repo.UpdateMilestoneStatus(ctx, next.ID, MilestoneInProgress, nil)
-		}
-		s.notifyMilestoneMoved(deal, target.Order, next.Order)
-		deal.Status = StatusWorkSubmitted
-	} else {
-		if rel != nil && rel.Status == MilestoneReleased {
-			_ = s.repo.UpdateStatus(ctx, deal.ID, StatusReleased)
-			deal.Status = StatusReleased
-			s.notifyReleased(deal)
-		}
+	nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
+	if err == nil {
+		deal.Status = nextStatus
+	}
+	if rel != nil && rel.Status == MilestoneReleased && nextStatus == StatusReleased {
+		s.notifyReleased(deal)
 	}
 	fresh, _ := s.repo.GetDealByID(ctx, deal.ID)
 	if fresh != nil {

@@ -42,12 +42,8 @@ func (s *Service) dealViewWithMilestones(ctx context.Context, deal *Deal) DealVi
 	}
 	view.Milestones = views
 	if active := ActiveMilestone(ms); active != nil {
-		if active.Invoice != "" {
-			view.Invoice = active.Invoice
-		}
-		if active.CheckingID != "" {
-			view.CheckingID = active.CheckingID
-		}
+		view.Invoice = active.Invoice
+		view.CheckingID = active.CheckingID
 		switch active.Status {
 		case MilestoneAwaitingPayment, MilestonePending:
 			view.Status = StatusAwaitingPayment
@@ -58,6 +54,9 @@ func (s *Service) dealViewWithMilestones(ctx context.Context, deal *Deal) DealVi
 		case MilestoneWorkSubmitted, MilestoneCompleted:
 			view.Status = StatusWorkSubmitted
 		}
+	} else {
+		view.Invoice = ""
+		view.CheckingID = ""
 	}
 	return view
 }

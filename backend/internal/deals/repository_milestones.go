@@ -149,6 +149,7 @@ func (r *Repository) UpdateDealStatusFromMilestones(ctx context.Context, dealID 
 	}
 	allReleased := true
 	allRefunded := true
+	allTerminal := true
 	anyDisputed := false
 	anySubmitted := false
 	anyFunded := false
@@ -160,14 +161,14 @@ func (r *Repository) UpdateDealStatusFromMilestones(ctx context.Context, dealID 
 		if s != MilestoneRefunded && s != MilestoneExited {
 			allRefunded = false
 		}
+		if s != MilestoneReleased && s != MilestoneRefunded && s != MilestoneExited {
+			allTerminal = false
+		}
 		if s == MilestoneDisputed || s == MilestoneRejected {
 			anyDisputed = true
 		}
 		if s == MilestoneWorkSubmitted || s == MilestoneCompleted {
 			anySubmitted = true
-		}
-		if s == MilestoneAwaitingPayment || s == MilestonePending {
-			anyFunded = false
 		}
 		if s == MilestoneFunded || s == MilestoneInProgress || s == MilestoneWorkSubmitted || s == MilestoneCompleted || s == MilestoneDisputed || s == MilestoneRejected {
 			anyFunded = true
@@ -179,6 +180,8 @@ func (r *Repository) UpdateDealStatusFromMilestones(ctx context.Context, dealID 
 		next = StatusReleased
 	case allRefunded:
 		next = StatusRefunded
+	case allTerminal:
+		next = StatusReleased
 	case anyDisputed:
 		next = StatusDisputed
 	case anySubmitted:

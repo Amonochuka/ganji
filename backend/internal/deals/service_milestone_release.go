@@ -106,9 +106,8 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 
 	if !confirmed {
 		// Mirror CanMilestoneTransition — released is only legal from the
-		// states below. AwaitingPayment -> released is deliberately excluded
-		// (must first refresh funded/in_progress, then submit — same as the
-		// deal-level awaiting_payment -> released prohibition). Rejected is
+		// states below. AwaitingPayment/funded/in_progress -> released are
+		// deliberately excluded: the freelancer must submit work first. Rejected is
 		// included: it is under-review material that an operator release can
 		// settle via the canonical path.
 		if !CanMilestoneTransition(m.Status, MilestoneReleased) {
@@ -215,8 +214,8 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 	return m2, nil
 }
 
-// PublicAcceptNextMilestone: sequential per-milestone holds.
-// If the target milestone has an escrow leg, release it (settle+pay). Then fund next milestone (create its hold invoice) so client can pay M2.
+// PublicAcceptNextMilestone approves and releases the specified milestone
+// independently as a unit. It never funds or starts other milestones.
 func (s *Service) PublicAcceptNextMilestone(ctx context.Context, shareToken, milestoneID string) (*PublicDeal, error) {
 	if shareToken == "" {
 		return nil, fmt.Errorf("%w: share token is required", ErrInvalidInput)
@@ -229,10 +228,6 @@ func (s *Service) PublicAcceptNextMilestone(ctx context.Context, shareToken, mil
 	if err != nil {
 		return nil, err
 	}
-	active := ActiveMilestone(ms)
-	if active == nil {
-		return nil, fmt.Errorf("%w: deal has no active milestone", ErrInvalidTransition)
-	}
 	idx := -1
 	for i := range ms {
 		if ms[i].ID == milestoneID {
@@ -243,10 +238,12 @@ func (s *Service) PublicAcceptNextMilestone(ctx context.Context, shareToken, mil
 	if idx < 0 {
 		return nil, ErrMilestoneNotFound
 	}
-	if ms[idx].ID != active.ID {
-		return nil, fmt.Errorf("%w: only the active milestone can be accepted", ErrInvalidTransition)
+	_ = s.refreshMilestonePayment(ctx, &ms[idx])
+	freshTarget, err := s.repo.GetMilestoneByID(ctx, ms[idx].ID)
+	if err != nil {
+		return nil, err
 	}
-	target := ms[idx]
+	target := *freshTarget
 	if target.Status == MilestoneDisputed || target.Status == MilestoneRejected {
 		return nil, fmt.Errorf("%w: milestone is under review/dispute; independent resolution required", ErrInvalidTransition)
 	}
@@ -254,22 +251,10 @@ func (s *Service) PublicAcceptNextMilestone(ctx context.Context, shareToken, mil
 		return nil, err
 	}
 	rel, _ := s.repo.GetMilestoneByID(ctx, target.ID)
-	if idx+1 < len(ms) {
-		next := ms[idx+1]
-		if rel != nil && rel.Status == MilestoneReleased && next.CheckingID == "" && next.AmountSats > 0 && next.Status != MilestoneReleased && next.Status != MilestoneExited && next.Status != MilestoneRefunded {
-			if err := s.FundMilestone(ctx, deal, &next); err != nil {
-				return nil, err
-			}
-		} else if next.Status == MilestonePending {
-			_ = s.repo.UpdateMilestoneStatus(ctx, next.ID, MilestoneInProgress, nil)
-		}
-		s.notifyMilestoneMoved(deal, target.Order, next.Order)
-	} else {
-		if rel != nil && rel.Status == MilestoneReleased {
-			_ = s.repo.UpdateStatus(ctx, deal.ID, StatusReleased)
-			deal.Status = StatusReleased
-			s.notifyReleased(deal)
-		}
+	nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
+	if err == nil && rel != nil && rel.Status == MilestoneReleased && nextStatus == StatusReleased {
+		deal.Status = StatusReleased
+		s.notifyReleased(deal)
 	}
 	return s.GetPublicDeal(ctx, shareToken)
 }
@@ -316,25 +301,8 @@ func (s *Service) ResolveMilestone(ctx context.Context, operatorEmail, dealID, m
 		if err != nil {
 			return nil, err
 		}
-		// advance sequence/finalize deal like approve paths
-		ms, _ := s.repo.GetMilestonesByDeal(ctx, deal.ID)
-		idx := -1
-		for i := range ms {
-			if ms[i].ID == milestoneID {
-				idx = i
-				break
-			}
-		}
-		if idx >= 0 && idx+1 < len(ms) {
-			next := ms[idx+1]
-			if next.CheckingID == "" && next.AmountSats > 0 && next.Status != MilestoneReleased && next.Status != MilestoneExited && next.Status != MilestoneRefunded {
-				_ = s.FundMilestone(ctx, deal, &next)
-			} else if next.Status == MilestonePending {
-				_ = s.repo.UpdateMilestoneStatus(ctx, next.ID, MilestoneInProgress, nil)
-			}
-			s.notifyMilestoneMoved(deal, rm.Order, next.Order)
-		} else if idx >= 0 {
-			_ = s.repo.UpdateStatus(ctx, deal.ID, StatusReleased)
+		if nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID); err == nil && nextStatus == StatusReleased {
+			deal.Status = StatusReleased
 			s.notifyReleased(deal)
 		}
 		return rm, nil
@@ -356,7 +324,7 @@ func (s *Service) ResolveMilestone(ctx context.Context, operatorEmail, dealID, m
 		if err := s.repo.UpdateMilestoneStatus(ctx, m.ID, MilestoneRefunded, &now); err != nil {
 			return nil, err
 		}
-		// do not auto-fund next on refund; sequence halted pending policy
+		_, _ = s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
 		m.Status = MilestoneRefunded
 		m.CompletedAt = sql.NullTime{Time: now, Valid: true}
 		s.notifyExited(deal)
@@ -426,24 +394,8 @@ func (s *Service) ReconcileMilestonePayout(ctx context.Context, operatorEmail, d
 		m.PayoutCheckingID = payoutCheckingID
 		m.CompletedAt = sql.NullTime{Time: now, Valid: true}
 		s.anchorReleasedDeal(ctx, deal)
-		// advance sequence/finalize deal like release path
-		ms, _ := s.repo.GetMilestonesByDeal(ctx, deal.ID)
-		idx := -1
-		for i := range ms {
-			if ms[i].ID == milestoneID {
-				idx = i
-				break
-			}
-		}
-		if idx >= 0 && idx+1 < len(ms) {
-			next := ms[idx+1]
-			if next.CheckingID == "" && next.AmountSats > 0 && next.Status != MilestoneReleased && next.Status != MilestoneExited && next.Status != MilestoneRefunded {
-				_ = s.FundMilestone(ctx, deal, &next)
-			} else if next.Status == MilestonePending {
-				_ = s.repo.UpdateMilestoneStatus(ctx, next.ID, MilestoneInProgress, nil)
-			}
-		} else if idx >= 0 {
-			_ = s.repo.UpdateStatus(ctx, deal.ID, StatusReleased)
+		if nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID); err == nil && nextStatus == StatusReleased {
+			deal.Status = StatusReleased
 			s.notifyReleased(deal)
 		}
 		return m, nil

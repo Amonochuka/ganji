@@ -33,6 +33,9 @@ func (s *Service) GetPublicDeal(ctx context.Context, shareToken string) (*Public
 	ms, _ = s.repo.GetMilestonesByDeal(ctx, deal.ID)
 	views := make([]MilestoneView, 0, len(ms))
 	activeInvoice := deal.Invoice
+	if len(ms) > 0 {
+		activeInvoice = ""
+	}
 	activeStatus := deal.Status
 	payoutResetAvailable := false
 	for i := range ms {
@@ -40,7 +43,7 @@ func (s *Service) GetPublicDeal(ctx context.Context, shareToken string) (*Public
 		view.PayoutResetAvailable = canResetMilestonePayoutAttempt(&ms[i])
 		views = append(views, view)
 		payoutResetAvailable = payoutResetAvailable || view.PayoutResetAvailable
-		if activeInvoice == "" && (ms[i].Status == MilestoneAwaitingPayment || ms[i].Status == MilestonePending || ms[i].Status == MilestoneFunded || ms[i].Status == MilestoneInProgress) && ms[i].Invoice != "" {
+		if ms[i].Status == MilestoneAwaitingPayment && ms[i].Invoice != "" && activeInvoice == "" {
 			activeInvoice = ms[i].Invoice
 		}
 		if ms[i].Status == MilestoneAwaitingPayment {
@@ -48,6 +51,9 @@ func (s *Service) GetPublicDeal(ctx context.Context, shareToken string) (*Public
 		}
 	}
 	if active := ActiveMilestone(ms); active != nil {
+		if activeInvoice == "" && (active.Status == MilestoneFunded || active.Status == MilestoneInProgress) && active.Invoice != "" {
+			activeInvoice = active.Invoice
+		}
 		switch active.Status {
 		case MilestoneAwaitingPayment, MilestonePending:
 			activeStatus = StatusAwaitingPayment
@@ -55,6 +61,10 @@ func (s *Service) GetPublicDeal(ctx context.Context, shareToken string) (*Public
 			activeStatus = StatusDisputed
 		case MilestoneWorkSubmitted, MilestoneCompleted, MilestoneFunded, MilestoneInProgress:
 			activeStatus = StatusWorkSubmitted
+		}
+	} else if len(ms) > 0 {
+		if freshDeal, err := s.repo.GetDealByID(ctx, deal.ID); err == nil && freshDeal != nil {
+			activeStatus = freshDeal.Status
 		}
 	}
 	return &PublicDeal{

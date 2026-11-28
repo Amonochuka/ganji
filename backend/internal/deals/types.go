@@ -354,7 +354,7 @@ var ValidMilestoneTransitions = map[MilestoneStatus][]MilestoneStatus{
 	MilestonePending:         {MilestoneAwaitingPayment, MilestoneInProgress, MilestoneExited},
 	MilestoneAwaitingPayment: {MilestoneFunded, MilestoneInProgress, MilestoneExited, MilestoneRefunded},
 	MilestoneFunded:          {MilestoneInProgress, MilestoneExited, MilestoneRefunded, MilestoneDisputed},
-	MilestoneInProgress:      {MilestoneWorkSubmitted, MilestoneReleased, MilestoneExited, MilestoneRefunded, MilestoneDisputed},
+	MilestoneInProgress:      {MilestoneWorkSubmitted, MilestoneExited, MilestoneRefunded, MilestoneDisputed},
 	MilestoneWorkSubmitted:   {MilestoneReleased, MilestoneCompleted, MilestoneRejected, MilestoneDisputed, MilestoneExited},
 	// completed = approved/payout-pending (if used); must reach released via idempotent payout path.
 	MilestoneCompleted: {MilestoneReleased, MilestoneDisputed},

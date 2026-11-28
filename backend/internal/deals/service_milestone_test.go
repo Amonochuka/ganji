@@ -269,7 +269,28 @@ func TestCreateDealWithMilestonesRequiresPerMilestoneInvoicesWhenAmountsDiffer(t
 	}
 }
 
-func TestPublicApproveDealPreparesNextMilestoneFunding(t *testing.T) {
+func TestPublicApproveDealBlocksInProgressMilestone(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.ShareToken = "good-token"
+	for id := range repo.milestones {
+		delete(repo.milestones, id)
+	}
+	m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneInProgress)
+	repo.milestones[m.ID] = m
+
+	_, err := service.PublicApproveDeal(context.Background(), "good-token")
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected invalid transition for in-progress approval, got %v", err)
+	}
+	if atomic.LoadInt32(&ln.settleCount) != 0 || atomic.LoadInt32(&ln.payCount) != 0 {
+		t.Fatal("premature approval must not move money")
+	}
+}
+
+func TestPublicApproveDealDoesNotPrepareNextMilestoneFunding(t *testing.T) {
 	repo := newFakeDealRepo()
 	ln := newMilestoneLN(t)
 	service, _ := newMilestoneService(t, repo, ln)
@@ -299,15 +320,59 @@ func TestPublicApproveDealPreparesNextMilestoneFunding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PublicApproveDeal: %v", err)
 	}
-	if updated == nil || updated.Status != StatusWorkSubmitted {
-		t.Fatalf("expected deal to remain work_submitted with another milestone pending, got %+v", updated)
+	if updated == nil || updated.Status != StatusAwaitingPayment {
+		t.Fatalf("expected deal to await explicit funding for the next milestone, got %+v", updated)
 	}
 	next := repo.milestones[m2.ID]
-	if next.Status != MilestoneAwaitingPayment || next.CheckingID == "" || next.Invoice == "" {
-		t.Fatalf("expected next milestone prepared for funding, got %+v", next)
+	if next.Status != MilestonePending || next.CheckingID != "" || next.Invoice != "" {
+		t.Fatalf("expected next milestone to remain pending without funding preparation, got %+v", next)
 	}
-	if atomic.LoadInt32(&ln.createHoldCount) != 1 {
-		t.Fatalf("expected exactly one new hold for M2, got %d", atomic.LoadInt32(&ln.createHoldCount))
+	if atomic.LoadInt32(&ln.createHoldCount) != 0 {
+		t.Fatalf("expected no new hold for M2 after approval, got %d", atomic.LoadInt32(&ln.createHoldCount))
+	}
+}
+
+func TestApproveDealDoesNotPrepareNextMilestoneFunding(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+
+	deal := &Deal{
+		ID:             "deal-auth-approve",
+		FreelancerID:   "freelancer-1",
+		ClientEmail:    "client@example.com",
+		ShareToken:     "share-auth-approve",
+		Title:          "Build a site",
+		SourcePlatform: "telegram",
+		Status:         StatusWorkSubmitted,
+		PayeeInvoice:   "lnbc1000payee",
+		AmountSats:     2000,
+	}
+	repo.deals[deal.ID] = deal
+	m1 := escrowMilestone(deal.ID, "ms-auth-1", 1, MilestoneWorkSubmitted)
+	repo.milestones[m1.ID] = m1
+	m2 := escrowMilestone(deal.ID, "ms-auth-2", 2, MilestonePending)
+	m2.CheckingID = ""
+	m2.Invoice = ""
+	m2.Preimage = ""
+	m2.PreimageHash = ""
+	repo.milestones[m2.ID] = m2
+
+	updated, err := service.ApproveDeal(context.Background(), "client@example.com", deal.ID)
+	if err != nil {
+		t.Fatalf("ApproveDeal: %v", err)
+	}
+	if updated == nil || updated.Status != StatusAwaitingPayment {
+		t.Fatalf("expected deal status awaiting_payment with M1 released and M2 pending, got %+v", updated)
+	}
+	if repo.milestones[m1.ID].Status != MilestoneReleased {
+		t.Fatalf("expected M1 released, got %+v", repo.milestones[m1.ID])
+	}
+	if next := repo.milestones[m2.ID]; next.Status != MilestonePending || next.CheckingID != "" || next.Invoice != "" {
+		t.Fatalf("expected M2 to remain pending without funding preparation, got %+v", next)
+	}
+	if atomic.LoadInt32(&ln.createHoldCount) != 0 {
+		t.Fatalf("expected no hold created for M2, got %d", atomic.LoadInt32(&ln.createHoldCount))
 	}
 }
 
@@ -762,7 +827,7 @@ func TestReleaseMilestoneInvalidStatusRefused(t *testing.T) {
 
 // --- ResolveMilestone ---
 
-func TestResolveMilestoneReleaseAdvancesSequence(t *testing.T) {
+func TestResolveMilestoneReleaseDoesNotFundNextMilestone(t *testing.T) {
 	repo := newFakeDealRepo()
 	ln := newMilestoneLN(t)
 	service, _ := newMilestoneService(t, repo, ln)
@@ -785,10 +850,9 @@ func TestResolveMilestoneReleaseAdvancesSequence(t *testing.T) {
 	if rm.Status != MilestoneReleased {
 		t.Fatalf("expected released, got %s", rm.Status)
 	}
-	// Next milestone must be funded (new hold created).
 	m2 := repo.milestones["ms-2"]
-	if m2.CheckingID == "" || m2.Status != MilestoneAwaitingPayment {
-		t.Fatalf("next milestone must be funded, got %+v", m2)
+	if m2.CheckingID != "" || m2.Status != MilestonePending {
+		t.Fatalf("next milestone must remain pending until explicitly funded, got %+v", m2)
 	}
 }
 
@@ -905,20 +969,145 @@ func TestPublicAcceptNextDisputedBlocked(t *testing.T) {
 	}
 }
 
-func TestPublicAcceptNextRejectsOutOfOrderMilestone(t *testing.T) {
+func TestPublicAcceptNextInProgressBlocked(t *testing.T) {
 	repo := newFakeDealRepo()
 	ln := newMilestoneLN(t)
 	service, _ := newMilestoneService(t, repo, ln)
 	deal := milestoneTestDeal(repo, "deal-1")
 	deal.ShareToken = "good-token"
-	repo.milestones["ms-1"] = escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
-	repo.milestones["ms-2"] = escrowMilestone(deal.ID, "ms-2", 2, MilestoneWorkSubmitted)
+	for id := range repo.milestones {
+		delete(repo.milestones, id)
+	}
+	m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneInProgress)
+	repo.milestones[m.ID] = m
 
-	if _, err := service.PublicAcceptNextMilestone(context.Background(), "good-token", "ms-2"); !errors.Is(err, ErrInvalidTransition) {
-		t.Fatalf("out-of-order accept-next must be rejected, got %v", err)
+	_, err := service.PublicAcceptNextMilestone(context.Background(), "good-token", m.ID)
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected invalid transition for in-progress accept-next, got %v", err)
 	}
 	if atomic.LoadInt32(&ln.settleCount) != 0 || atomic.LoadInt32(&ln.payCount) != 0 {
-		t.Fatal("out-of-order accept-next must not move money")
+		t.Fatal("premature accept-next must not move money")
+	}
+}
+
+func TestPublicAcceptNextMilestoneReleasesSoloWithoutFundingNext(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.ShareToken = "good-token"
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m1 := escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+	m2 := escrowMilestone(deal.ID, "ms-2", 2, MilestonePending)
+	m2.CheckingID = ""
+	m2.Invoice = ""
+	m2.Preimage = ""
+	m2.PreimageHash = ""
+	repo.milestones[m1.ID] = m1
+	repo.milestones[m2.ID] = m2
+
+	pub, err := service.PublicAcceptNextMilestone(context.Background(), "good-token", "ms-1")
+	if err != nil {
+		t.Fatalf("PublicAcceptNextMilestone: %v", err)
+	}
+	if repo.milestones["ms-1"].Status != MilestoneReleased {
+		t.Fatalf("expected ms-1 released, got %s", repo.milestones["ms-1"].Status)
+	}
+	if repo.milestones["ms-2"].Status != MilestonePending || repo.milestones["ms-2"].CheckingID != "" {
+		t.Fatalf("expected ms-2 to remain pending without hold, got %+v", repo.milestones["ms-2"])
+	}
+	if atomic.LoadInt32(&ln.createHoldCount) != 0 {
+		t.Fatalf("expected 0 new hold invoices when approving ms-1, got %d", atomic.LoadInt32(&ln.createHoldCount))
+	}
+	if pub.Invoice != "" {
+		t.Fatalf("expected no stale invoice on public deal while ms-2 is pending, got %q", pub.Invoice)
+	}
+}
+
+func TestPublicAcceptNextAllowsIndependentMilestoneApproval(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.ShareToken = "good-token"
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m1 := escrowMilestone(deal.ID, "ms-1", 1, MilestonePending)
+	m1.CheckingID = ""
+	m1.Invoice = ""
+	m1.Preimage = ""
+	m1.PreimageHash = ""
+	m2 := escrowMilestone(deal.ID, "ms-2", 2, MilestoneWorkSubmitted)
+	repo.milestones[m1.ID] = m1
+	repo.milestones[m2.ID] = m2
+
+	if _, err := service.PublicAcceptNextMilestone(context.Background(), "good-token", "ms-2"); err != nil {
+		t.Fatalf("independent approval of ms-2 failed: %v", err)
+	}
+	if repo.milestones["ms-2"].Status != MilestoneReleased {
+		t.Fatalf("expected ms-2 released, got %s", repo.milestones["ms-2"].Status)
+	}
+	if repo.milestones["ms-1"].Status != MilestonePending {
+		t.Fatalf("expected ms-1 untouched pending, got %s", repo.milestones["ms-1"].Status)
+	}
+	if atomic.LoadInt32(&ln.settleCount) != 1 || atomic.LoadInt32(&ln.payCount) != 1 {
+		t.Fatalf("expected exactly one settle+pay for ms-2, got settle=%d pay=%d", atomic.LoadInt32(&ln.settleCount), atomic.LoadInt32(&ln.payCount))
+	}
+}
+
+func TestPrepareMilestoneFundingPreparesSoloMilestone(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.ShareToken = "good-token"
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m1 := escrowMilestone(deal.ID, "ms-1", 1, MilestoneReleased)
+	m2 := escrowMilestone(deal.ID, "ms-2", 2, MilestonePending)
+	m2.CheckingID = ""
+	m2.Invoice = ""
+	m2.Preimage = ""
+	m2.PreimageHash = ""
+	repo.milestones[m1.ID] = m1
+	repo.milestones[m2.ID] = m2
+
+	pub, err := service.PrepareMilestoneFunding(context.Background(), "good-token", "ms-2")
+	if err != nil {
+		t.Fatalf("PrepareMilestoneFunding: %v", err)
+	}
+	if repo.milestones["ms-2"].Status != MilestoneAwaitingPayment || repo.milestones["ms-2"].Invoice == "" {
+		t.Fatalf("expected ms-2 awaiting_payment with invoice, got %+v", repo.milestones["ms-2"])
+	}
+	if pub.Invoice != repo.milestones["ms-2"].Invoice {
+		t.Fatalf("expected public deal invoice %q, got %q", repo.milestones["ms-2"].Invoice, pub.Invoice)
+	}
+}
+
+func TestIndependentMilestoneSubmitWork(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m1 := escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+	m2 := escrowMilestone(deal.ID, "ms-2", 2, MilestoneInProgress)
+	repo.milestones[m1.ID] = m1
+	repo.milestones[m2.ID] = m2
+	m2ID := "ms-2"
+	repo.artifacts[deal.ID] = []Artifact{{ID: "art-2", DealID: deal.ID, MilestoneID: &m2ID, Kind: ArtifactSourceCode}}
+
+	if _, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, "ms-2"); err != nil {
+		t.Fatalf("SubmitMilestoneWork(ms-2): %v", err)
+	}
+	if repo.milestones["ms-2"].Status != MilestoneWorkSubmitted {
+		t.Fatalf("expected ms-2 work_submitted, got %s", repo.milestones["ms-2"].Status)
 	}
 }
 
@@ -1095,7 +1284,7 @@ func TestValidMilestoneTransitionsTable(t *testing.T) {
 		{MilestonePending, MilestoneAwaitingPayment, true},
 		{MilestoneAwaitingPayment, MilestoneReleased, false},
 		{MilestoneFunded, MilestoneInProgress, true},
-		{MilestoneInProgress, MilestoneReleased, true},
+		{MilestoneInProgress, MilestoneReleased, false},
 		{MilestoneWorkSubmitted, MilestoneReleased, true},
 		{MilestoneWorkSubmitted, MilestoneDisputed, true},
 		{MilestoneCompleted, MilestoneReleased, true},

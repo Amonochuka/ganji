@@ -6,7 +6,7 @@ import (
 )
 
 // PublicApproveDeal allows a client to approve a deal from the public share link.
-// Sequential milestone mode: releases the active milestone escrow (if present) and advances/funds next; final milestone completes deal.
+// Milestone mode: releases the next submitted/completed milestone escrow independently without auto-funding or starting other milestones; marks the deal released once all milestones are released.
 // Legacy mode (no milestones / deal-level escrow): releases the single deal hold.
 func (s *Service) PublicApproveDeal(ctx context.Context, shareToken string) (*Deal, error) {
 	if shareToken == "" {
@@ -29,7 +29,7 @@ func (s *Service) PublicApproveDeal(ctx context.Context, shareToken string) (*De
 	idx := -1
 	for i := range ms {
 		st := ms[i].Status
-		if st == MilestoneWorkSubmitted || st == MilestoneInProgress || st == MilestoneFunded || st == MilestoneCompleted {
+		if st == MilestoneWorkSubmitted || st == MilestoneCompleted {
 			idx = i
 			break
 		}
@@ -39,8 +39,8 @@ func (s *Service) PublicApproveDeal(ctx context.Context, shareToken string) (*De
 			if ms[i].Status == MilestoneDisputed || ms[i].Status == MilestoneRejected {
 				return nil, fmt.Errorf("%w: milestone %d is under review/dispute; independent resolution required", ErrInvalidTransition, ms[i].Order)
 			}
-			if ms[i].Status == MilestoneAwaitingPayment || ms[i].Status == MilestonePending {
-				return nil, fmt.Errorf("%w: milestone %d is not funded/submitted for approval", ErrInvalidTransition, ms[i].Order)
+			if ms[i].Status == MilestoneAwaitingPayment || ms[i].Status == MilestonePending || ms[i].Status == MilestoneFunded || ms[i].Status == MilestoneInProgress {
+				return nil, fmt.Errorf("%w: milestone %d is not submitted for approval", ErrInvalidTransition, ms[i].Order)
 			}
 		}
 		return nil, fmt.Errorf("%w: no milestone available for approval", ErrInvalidTransition)
@@ -50,23 +50,12 @@ func (s *Service) PublicApproveDeal(ctx context.Context, shareToken string) (*De
 		return nil, err
 	}
 	rel, _ := s.repo.GetMilestoneByID(ctx, target.ID)
-	if idx+1 < len(ms) {
-		next := ms[idx+1]
-		if rel != nil && rel.Status == MilestoneReleased && next.Status != MilestoneReleased && next.Status != MilestoneExited && next.Status != MilestoneRefunded {
-			if next.Status == MilestonePending || next.Status == MilestoneAwaitingPayment || next.CheckingID == "" {
-				if err := s.FundMilestone(ctx, deal, &next); err != nil {
-					return nil, fmt.Errorf("milestone %d was released but milestone %d could not be prepared for funding: %w", target.Order, next.Order, err)
-				}
-			}
-		}
-		s.notifyMilestoneMoved(deal, target.Order, next.Order)
-		deal.Status = StatusWorkSubmitted
-	} else {
-		if rel != nil && rel.Status == MilestoneReleased {
-			_ = s.repo.UpdateStatus(ctx, deal.ID, StatusReleased)
-			deal.Status = StatusReleased
-			s.notifyReleased(deal)
-		}
+	nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
+	if err == nil {
+		deal.Status = nextStatus
+	}
+	if rel != nil && rel.Status == MilestoneReleased && nextStatus == StatusReleased {
+		s.notifyReleased(deal)
 	}
 	fresh, _ := s.repo.GetDealByID(ctx, deal.ID)
 	if fresh != nil {
