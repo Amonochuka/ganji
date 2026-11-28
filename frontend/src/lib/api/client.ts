@@ -83,8 +83,12 @@ export const api = {
     return this.get<DealDetailResponse>(`/deals/${dealId}/payment`, token);
   },
 
-  submitWork(dealId: string, token: string) {
-    return this.post<SubmitWorkResponse>(`/deals/${dealId}/submit`, {}, token);
+  submitWork(dealId: string, token: string, milestoneId?: string) {
+    return this.post<SubmitWorkResponse>(
+      `/deals/${dealId}/submit`,
+      milestoneId ? { milestone_id: milestoneId } : {},
+      token,
+    );
   },
 
   listArtifacts(dealId: string, token: string) {
@@ -140,6 +144,10 @@ export const api = {
     return this.get<{ deal: PublicDeal }>(`/public/deals/${shareToken}`);
   },
 
+  publicDealAuthorization(shareToken: string, token: string) {
+    return this.get<{ authorized: boolean }>(`/public/deals/${shareToken}/authorization`, token);
+  },
+
   getPublicMilestones(shareToken: string) {
     return this.get<{ milestones: MilestoneView[] }>(`/public/deals/${shareToken}/milestones`);
   },
@@ -165,6 +173,13 @@ export const api = {
 
   fundPublicDeal(shareToken: string, data: FundDealRequest) {
     return this.post<FundDealResponse>(`/public/deals/${shareToken}/fund`, data);
+  },
+
+  preparePublicMilestone(shareToken: string, milestoneId: string) {
+    return this.post<{ message: string; deal: PublicDeal }>(
+      `/public/deals/${shareToken}/milestones/${milestoneId}/prepare`,
+      {},
+    );
   },
 
   generateInvoice(data: GenerateInvoiceRequest, token: string) {

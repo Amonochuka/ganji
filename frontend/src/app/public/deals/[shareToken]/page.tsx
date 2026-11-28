@@ -8,13 +8,13 @@ import { WalletLinkDialog } from "@/components/deals/wallet-link-dialog";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { api, type PublicDeal, type Artifact } from "@/lib/api/api-client";
 import { useAuth } from "@/lib/auth/auth-context";
-import { MilestoneRow, getStatusClass, getStatusLabel } from "./deal-ui";
+import { MilestoneRow, getStatusClass, getStatusLabel, msStatusClass, msStatusLabel } from "./deal-ui";
 import { formatCurrency } from "@/lib/utils/format";
 
 export default function PublicDealPage() {
   const params = useParams();
   const shareToken = params.shareToken as string;
-  const { tokens, isLoading: authLoading } = useAuth();
+  const { tokens, user, isLoading: authLoading } = useAuth();
   const signInHref = `/login?role=client&next=${encodeURIComponent(`/public/deals/${shareToken}`)}`;
 
   const [deal, setDeal] = useState<PublicDeal | null>(null);
@@ -22,6 +22,7 @@ export default function PublicDealPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [clientAuthorized, setClientAuthorized] = useState(false);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [fundTarget, setFundTarget] = useState<{ milestoneId?: string; label: string } | null>(null);
   const [walletURL, setWalletURL] = useState("");
@@ -38,6 +39,25 @@ export default function PublicDealPage() {
     const interval = setInterval(() => fetchDeal(true), 5000);
     return () => clearInterval(interval);
   }, [deal?.status, shareToken]);
+
+  useEffect(() => {
+    let active = true;
+    if (!tokens?.access_token) {
+      setClientAuthorized(false);
+      return;
+    }
+    api
+      .publicDealAuthorization(shareToken, tokens.access_token)
+      .then(() => {
+        if (active) setClientAuthorized(true);
+      })
+      .catch(() => {
+        if (active) setClientAuthorized(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [shareToken, tokens?.access_token]);
 
   async function fetchDeal(silent = false) {
     try {
@@ -150,6 +170,13 @@ export default function PublicDealPage() {
     });
   }
 
+  async function handlePrepareInvoice(milestoneId: string) {
+    await runAction(`prepare-${milestoneId}`, async () => {
+      const res = await api.preparePublicMilestone(shareToken, milestoneId);
+      setDeal(res.deal);
+    });
+  }
+
   async function handleReject(milestoneId: string) {
     const reason = prompt("Reason for rejection (required):");
     if (!reason?.trim()) return;
@@ -228,9 +255,25 @@ export default function PublicDealPage() {
   const canResetDealPayout = !!deal.payout_reset_available;
   const milestones = deal.milestones || [];
   const hasMilestones = milestones.length > 0;
+  const activeMilestone =
+    milestones.find((ms) => !["released", "refunded", "exited"].includes(ms.status)) ||
+    milestones[milestones.length - 1];
+  const displayMilestoneStatus = hasMilestones ? activeMilestone?.status : undefined;
+  const displayStatus = displayMilestoneStatus || deal.status;
+  const displayStatusClass = displayMilestoneStatus
+    ? `${msStatusClass(displayMilestoneStatus)} border-vault-border`
+    : getStatusClass(deal.status);
   const awaitingMilestone = milestones.find(
     (ms) => ms.status === "awaiting_payment",
   );
+  const fundableMilestone =
+    awaitingMilestone ||
+    (activeMilestone && activeMilestone.status === "pending"
+      ? activeMilestone
+      : undefined);
+  const showInvoiceBox = hasMilestones
+    ? !!awaitingMilestone?.invoice
+    : deal.status === "awaiting_payment" && !!deal.invoice;
   const terminal = isPaid || isRefunded;
 
   return (
@@ -245,8 +288,8 @@ export default function PublicDealPage() {
       <div className="flex-1 px-6 py-10">
         <div className="mx-auto w-full max-w-xl space-y-6">
           <div className="text-center">
-            <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border ${getStatusClass(deal.status)}`}>
-              <StatusIcon status={deal.status} /> {getStatusLabel(deal.status)}
+            <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border ${displayStatusClass}`}>
+              <StatusIcon status={displayStatus} /> {displayMilestoneStatus ? msStatusLabel(displayMilestoneStatus) : getStatusLabel(deal.status)}
             </span>
           </div>
 
@@ -286,40 +329,47 @@ export default function PublicDealPage() {
               </div>
             )}
 
-            {!terminal && !isDisputed && awaitingMilestone && (
+            {!terminal && !isDisputed && fundableMilestone && (
               <div className="mb-6 p-4 rounded-lg border border-gold-500/40 bg-gold-500/10">
                 <p className="font-medium text-gold-400">
-                  {awaitingMilestone.order === 1
-                    ? "Fund M1 escrow"
-                    : `Fund next escrow (M${awaitingMilestone.order})`}
+                  {`Fund M${fundableMilestone.order} escrow`}
                 </p>
                 <p className="mt-1 text-sm text-ink-300">
-                  {awaitingMilestone.order === 1
+                  {fundableMilestone.invoice
                     ? "Pay this invoice from any Lightning wallet, or use your linked wallet. Work starts only after the hold is verified."
-                    : `M${awaitingMilestone.order - 1} was released. Fund M${awaitingMilestone.order} separately before the freelancer starts this milestone.`}
+                    : `M${fundableMilestone.order} has not been funded yet. Fund it independently whenever you are ready for the freelancer to start this milestone.`}
                 </p>
                 <Button
                   className="mt-3 w-full"
                   onClick={() =>
                     openFundDialog(
-                      awaitingMilestone.id,
-                      `milestone ${awaitingMilestone.order}`,
+                      fundableMilestone.id,
+                      `milestone ${fundableMilestone.order}`,
                     )
                   }
-                  isLoading={actionLoading === `fund-${awaitingMilestone.id}`}
+                  isLoading={actionLoading === `fund-${fundableMilestone.id}`}
                   disabled={!!actionLoading}
                 >
-                  Fund {awaitingMilestone.order === 1 ? "M1" : "next"} escrow from linked wallet
+                  Fund M{fundableMilestone.order} escrow from linked wallet
                 </Button>
               </div>
             )}
 
             {actionError && <p className="mb-4 text-sm text-red-400">{actionError}</p>}
 
-            {!authLoading && !tokens && !terminal && (
+            {!authLoading && !clientAuthorized && !terminal && (
               <div className="mb-4 rounded-lg border border-yellow-600/30 bg-yellow-600/10 p-3 text-sm text-yellow-300">
-                Viewing and funding are public. Approving, rejecting, resetting, or exiting requires signing in as the deal&apos;s client.{" "}
-                <Link href={signInHref} className="font-medium underline underline-offset-2">Sign in</Link>
+                {!tokens ? (
+                  <>
+                    Viewing and funding are public. Approving, rejecting, resetting, or exiting requires signing in as the deal&apos;s client.{" "}
+                    <Link href={signInHref} className="font-medium underline underline-offset-2">Sign in</Link>
+                  </>
+                ) : (
+                  <>
+                    You are signed in as <span className="font-mono">{user?.email || "this account"}</span>, which cannot approve or reject this deal. Switch to the deal&apos;s client account.{" "}
+                    <Link href={signInHref} className="font-medium underline underline-offset-2">Sign in as client</Link>
+                  </>
+                )}
               </div>
             )}
 
@@ -331,38 +381,40 @@ export default function PublicDealPage() {
 
             {!terminal && !isDisputed && (
               <div className="space-y-4">
-                <div className="p-4 rounded-lg bg-vault-raised border border-vault-border">
-                  <p className="text-xs text-ink-500 uppercase tracking-wide mb-2">
-                    Lightning Invoice ({awaitingMilestone ? `M${awaitingMilestone.order} escrow` : "current escrow"})
-                  </p>
-                  <p className="text-sm text-ink-300 mb-3">
-                    The invoice is ready. Copy it to pay from any Lightning wallet, or use the linked-wallet funding button {awaitingMilestone ? "above" : "below"}.
-                  </p>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => navigator.clipboard.writeText(deal.invoice)}
-                    disabled={!deal.invoice}
-                  >
-                    Copy invoice
-                  </Button>
-                  {!hasMilestones && deal.status === "awaiting_payment" && (
-                    <Button className="mt-3 w-full" onClick={() => openFundDialog(undefined, "this deal")} isLoading={actionLoading === "fund"} disabled={!!actionLoading}>
-                      Fund from linked wallet
+                {showInvoiceBox && (
+                  <div className="p-4 rounded-lg bg-vault-raised border border-vault-border">
+                    <p className="text-xs text-ink-500 uppercase tracking-wide mb-2">
+                      Lightning Invoice ({awaitingMilestone ? `M${awaitingMilestone.order} escrow` : "current escrow"})
+                    </p>
+                    <p className="text-sm text-ink-300 mb-3">
+                      The invoice is ready. Copy it to pay from any Lightning wallet, or use the linked-wallet funding button {awaitingMilestone ? "above" : "below"}.
+                    </p>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => navigator.clipboard.writeText(awaitingMilestone?.invoice || deal.invoice)}
+                      disabled={!(awaitingMilestone?.invoice || deal.invoice)}
+                    >
+                      Copy invoice
                     </Button>
-                  )}
-                  {hasMilestones ? (
-                    <p className="mt-2 text-xs text-ink-500">
-                      Milestone invoices are applied sequentially (M1 → M2…). Each milestone is funded, reviewed, and released before the next begins.
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-xs text-ink-500">
-                      Single-step deal: this invoice holds the full amount. Approve &amp; Release Payment settles it to the freelancer.
-                    </p>
-                  )}
-                </div>
+                    {!hasMilestones && deal.status === "awaiting_payment" && (
+                      <Button className="mt-3 w-full" onClick={() => openFundDialog(undefined, "this deal")} isLoading={actionLoading === "fund"} disabled={!!actionLoading}>
+                        Fund from linked wallet
+                      </Button>
+                    )}
+                    {hasMilestones ? (
+                      <p className="mt-2 text-xs text-ink-500">
+                        Each milestone has its own escrow invoice and is funded, delivered, and approved independently.
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-xs text-ink-500">
+                        Single-step deal: this invoice holds the full amount. Approve &amp; Release Payment settles it to the freelancer.
+                      </p>
+                    )}
+                  </div>
+                )}
 
-                {canResetDealPayout && !hasMilestones && (
+                {clientAuthorized && canResetDealPayout && !hasMilestones && (
                   <div className="p-4 rounded-lg bg-yellow-600/10 border border-yellow-600/30">
                     <p className="font-medium text-yellow-400 mb-1">Payout needs a retry</p>
                     <p className="text-xs text-ink-300 mb-3">
@@ -380,7 +432,7 @@ export default function PublicDealPage() {
                   </div>
                 )}
 
-                {canApproveDeal && !hasMilestones && !canResetDealPayout && (
+                {clientAuthorized && canApproveDeal && !hasMilestones && !canResetDealPayout && (
                   <Button size="lg" className="w-full py-3.5" onClick={handleApprove} isLoading={actionLoading === "approve"}>
                     Approve & Release Payment
                   </Button>
@@ -397,7 +449,7 @@ export default function PublicDealPage() {
             <h2 className="font-display text-lg font-semibold text-ink-100 mb-1">Milestones</h2>
             <p className="text-xs text-ink-500 mb-4">
               {hasMilestones
-                ? "Review step-by-step. After approving M1, fund M2 escrow separately; then the freelancer can submit M2 work."
+                ? "Each milestone is funded, delivered, and approved independently as its own escrow unit."
                 : "This single-step deal is shown as one final milestone."}
             </p>
             {hasMilestones ? (
@@ -407,9 +459,10 @@ export default function PublicDealPage() {
                     key={ms.id}
                     ms={ms}
                     isLast={i === milestones.length - 1}
-                    canAct={!terminal && !isDisputed}
+                    canAct={clientAuthorized && !terminal}
                     actionLoading={actionLoading}
                     onFund={() => openFundDialog(ms.id, `milestone ${ms.order}`)}
+                    onPrepareInvoice={() => handlePrepareInvoice(ms.id)}
                     onAcceptNext={() => handleAcceptNext(ms.id)}
                     onReject={() => handleReject(ms.id)}
                     onResetPayout={() => handleResetPayout(ms.id)}
@@ -430,7 +483,7 @@ export default function PublicDealPage() {
                 </div>
               </div>
             )}
-            {!terminal && (
+            {!terminal && clientAuthorized && (
               <div className="mt-5 pt-4 border-t border-vault-border">
                 <Button variant="danger" className="w-full" onClick={handleExit} isLoading={actionLoading === "exit"} disabled={!!actionLoading}>
                   Exit Deal

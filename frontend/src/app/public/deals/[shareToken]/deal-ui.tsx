@@ -11,6 +11,7 @@ export function MilestoneRow({
   canAct,
   actionLoading,
   onFund,
+  onPrepareInvoice,
   onAcceptNext,
   onReject,
   onResetPayout,
@@ -20,19 +21,16 @@ export function MilestoneRow({
   canAct: boolean;
   actionLoading: string | null;
   onFund: () => void;
+  onPrepareInvoice: () => void;
   onAcceptNext: () => void;
   onReject: () => void;
   onResetPayout: () => void;
 }) {
-  const needsFunding = ms.status === "awaiting_payment" && !!ms.invoice;
+  const hasHoldInvoice = ms.status === "awaiting_payment" && !!ms.invoice;
+  const canFundMilestone =
+    ms.status === "pending" || ms.status === "awaiting_payment";
   const actionable =
-    canAct &&
-    (ms.status === "in_progress" ||
-      ms.status === "pending" ||
-      ms.status === "completed" ||
-      ms.status === "funded" ||
-      ms.status === "work_submitted" ||
-      ms.status === "awaiting_payment");
+    canAct && (ms.status === "work_submitted" || ms.status === "completed");
   return (
     <div className="p-4 rounded-lg border border-vault-border bg-vault-raised/40">
       <div className="flex justify-between items-start gap-3">
@@ -57,12 +55,30 @@ export function MilestoneRow({
         </p>
       )}
       {ms.completed_at && <p className="mt-1 text-xs text-ink-500 font-mono">Completed: {new Date(ms.completed_at).toLocaleString()}</p>}
-      {needsFunding && (
+      {canFundMilestone && (
         <div className="mt-3 p-3 rounded border border-gold-500/30 bg-gold-500/5">
-          <p className="text-xs text-ink-400 mb-2">A separate hold invoice is ready for M{ms.order}. Fund it before the freelancer starts this milestone.</p>
-          <Button variant="ghost" size="sm" onClick={() => navigator.clipboard.writeText(ms.invoice || "")}>
-            Copy invoice
-          </Button>
+          <p className="text-xs text-ink-400 mb-2">
+            {hasHoldInvoice
+              ? `A separate hold invoice is ready for M${ms.order}. Fund it before the freelancer starts this milestone.`
+              : `M${ms.order} is unfunded. Fund it independently when you want work on M${ms.order} to start.`}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {hasHoldInvoice ? (
+              <Button variant="ghost" size="sm" onClick={() => navigator.clipboard.writeText(ms.invoice || "")}>
+                Copy invoice
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onPrepareInvoice}
+                isLoading={actionLoading === `prepare-${ms.id}`}
+                disabled={!!actionLoading}
+              >
+                Generate Lightning invoice
+              </Button>
+            )}
+          </div>
           <Button
             size="sm"
             className="mt-2 w-full"
@@ -73,6 +89,9 @@ export function MilestoneRow({
             Fund M{ms.order} escrow from linked wallet
           </Button>
         </div>
+      )}
+      {ms.status === "in_progress" && (
+        <p className="mt-2 text-xs text-ink-500">Waiting for the freelancer to submit work. Review is locked until work is submitted.</p>
       )}
       {canAct && ms.payout_reset_available && (
         <div className="mt-3 p-3 rounded border border-yellow-600/30 bg-yellow-600/10">
@@ -90,17 +109,11 @@ export function MilestoneRow({
           </Button>
         </div>
       )}
-      {actionable && !needsFunding && !ms.payout_reset_available && (
+      {actionable && !canFundMilestone && !ms.payout_reset_available && (
         <div className="mt-3">
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={onAcceptNext} isLoading={actionLoading === `accept-${ms.id}`} disabled={!!actionLoading}>
-              {ms.status === "released"
-                ? "Released (paid)"
-                : ms.status === "completed" && isLast
-                  ? "Finalize payout"
-                  : !isLast
-                    ? `Next milestone: approve & prepare M${ms.order + 1}`
-                    : "Approve & Release Milestone"}
+              {ms.status === "completed" ? "Finalize payout" : "Approve & Release Milestone"}
             </Button>
             {ms.status !== "exited" && ms.status !== "rejected" && ms.status !== "released" && (
               <Button size="sm" variant="outline" onClick={onReject} isLoading={actionLoading === `reject-${ms.id}`} disabled={!!actionLoading}>
@@ -108,17 +121,16 @@ export function MilestoneRow({
               </Button>
             )}
           </div>
-          {!isLast && (
-            <p className="mt-2 text-xs text-ink-500">
-              Approving M{ms.order} releases payment and prepares M{ms.order + 1} escrow.
-            </p>
-          )}
+          <p className="mt-2 text-xs text-ink-500">
+            Approving M{ms.order} releases only M{ms.order}&apos;s escrow to the freelancer.
+          </p>
         </div>
       )}
-      {ms.status === "released" && !isLast && (
-        <p className="mt-2 text-xs text-gold-400">Next step: fund M{ms.order + 1} escrow.</p>
+      {ms.status === "released" && (
+        <p className="mt-2 text-xs text-green-400">
+          {isLast ? "Final milestone released (paid)." : `M${ms.order} released (paid).`}
+        </p>
       )}
-      {isLast && ms.status === "released" && <p className="mt-2 text-xs text-green-400">Final milestone released (paid).</p>}
       {ms.status === "completed" && <p className="mt-2 text-xs text-blue-400">Approved — payout pending (not paid until released).</p>}
       {(ms.status === "disputed" || ms.status === "rejected") && (
         <p className="mt-2 text-xs text-red-400">On hold — awaiting independent review resolution. No auto-refund/release.</p>
