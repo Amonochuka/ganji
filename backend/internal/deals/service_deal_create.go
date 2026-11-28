@@ -164,6 +164,12 @@ func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, mile
 			}
 			return err
 		}
+		if err := repo.UpdateMilestonePayeeInvoice(ctx, m.ID, payeeInvoices[i]); err != nil {
+			if m.PreimageHash != "" {
+				s.cancelOrphanHold(ctx, m.PreimageHash)
+			}
+			return fmt.Errorf("persisting milestone payee invoice: %w", err)
+		}
 		if i == 0 {
 			if err := repo.UpdateMilestoneEscrow(ctx, m); err != nil {
 				s.cancelOrphanHold(ctx, m.PreimageHash)

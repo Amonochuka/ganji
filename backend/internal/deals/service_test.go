@@ -1251,7 +1251,15 @@ func (f *fakeDealRepo) CreateMilestone(ctx context.Context, milestone *Milestone
 		milestone.ID = mockID()
 	}
 	milestone.CreatedAt = time.Now()
-	f.milestones[milestone.ID] = milestone
+	stored := *milestone
+	stored.PreimageHash = ""
+	stored.Preimage = ""
+	stored.PayeeInvoice = ""
+	stored.Invoice = ""
+	stored.CheckingID = ""
+	stored.PayoutCheckingID = ""
+	stored.PayoutAttemptedAt = sql.NullTime{}
+	f.milestones[stored.ID] = &stored
 	return nil
 }
 

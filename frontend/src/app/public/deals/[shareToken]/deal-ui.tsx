@@ -91,18 +91,27 @@ export function MilestoneRow({
         </div>
       )}
       {actionable && !needsFunding && !ms.payout_reset_available && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" onClick={onAcceptNext} isLoading={actionLoading === `accept-${ms.id}`} disabled={!!actionLoading}>
-            {ms.status === "released"
-              ? "Released (paid)"
-              : ms.status === "completed" && isLast
-                ? "Finalize payout"
-                : "Approve / Release Milestone"}
-          </Button>
-          {ms.status !== "exited" && ms.status !== "rejected" && ms.status !== "released" && (
-            <Button size="sm" variant="outline" onClick={onReject} isLoading={actionLoading === `reject-${ms.id}`} disabled={!!actionLoading}>
-              Reject
+        <div className="mt-3">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={onAcceptNext} isLoading={actionLoading === `accept-${ms.id}`} disabled={!!actionLoading}>
+              {ms.status === "released"
+                ? "Released (paid)"
+                : ms.status === "completed" && isLast
+                  ? "Finalize payout"
+                  : !isLast
+                    ? `Next milestone: approve & prepare M${ms.order + 1}`
+                    : "Approve & Release Milestone"}
             </Button>
+            {ms.status !== "exited" && ms.status !== "rejected" && ms.status !== "released" && (
+              <Button size="sm" variant="outline" onClick={onReject} isLoading={actionLoading === `reject-${ms.id}`} disabled={!!actionLoading}>
+                Reject
+              </Button>
+            )}
+          </div>
+          {!isLast && (
+            <p className="mt-2 text-xs text-ink-500">
+              Approving M{ms.order} releases payment and prepares M{ms.order + 1} escrow.
+            </p>
           )}
         </div>
       )}
