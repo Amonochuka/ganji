@@ -157,15 +157,14 @@ func (s *Service) PrepareMilestoneFunding(ctx context.Context, shareToken, miles
 func (s *Service) payMilestoneHoldWithWallet(ctx context.Context, deal *Deal, m *Milestone, walletURL, walletKey string) (*Milestone, error) {
 	wallet := lnbits.NewClient(lnbits.Config{URL: walletURL, AdminKey: walletKey})
 	if _, err := wallet.PayInvoice(ctx, m.Invoice); err != nil {
+		// Hold invoices intentionally block settlement, so LNbits PayInvoice can
+		// hit its HTTP timeout even after the HTLC is already held on Es.
+		accepted, checkErr := s.isHoldAcceptedAfterWalletError(ctx, m.PreimageHash, m.AmountSats, !errors.Is(err, lnbits.ErrPayoutRefused))
+		if checkErr == nil && accepted {
+			return m, nil
+		}
 		if !errors.Is(err, lnbits.ErrPayoutRefused) {
 			return nil, fmt.Errorf("%w: %w", ErrWalletPaymentFailed, err)
-		}
-		accepted, checkErr := s.acceptedHolds.IsAcceptedHold(ctx, m.PreimageHash, m.AmountSats)
-		if checkErr != nil {
-			return nil, fmt.Errorf("checking hold after refused payment: %w", checkErr)
-		}
-		if accepted {
-			return m, nil
 		}
 		if m.PreimageHash != "" {
 			_, _ = s.lnbits.CancelHold(ctx, m.PreimageHash)
@@ -178,11 +177,45 @@ func (s *Service) payMilestoneHoldWithWallet(ctx context.Context, deal *Deal, m 
 			return nil, err
 		}
 		if _, err := wallet.PayInvoice(ctx, refreshed.Invoice); err != nil {
+			accepted, retryCheckErr := s.isHoldAcceptedAfterWalletError(ctx, refreshed.PreimageHash, refreshed.AmountSats, !errors.Is(err, lnbits.ErrPayoutRefused))
+			if retryCheckErr == nil && accepted {
+				return refreshed, nil
+			}
 			return nil, fmt.Errorf("%w: %w", ErrWalletPaymentFailed, err)
 		}
 		return refreshed, nil
 	}
 	return m, nil
+}
+
+func (s *Service) isHoldAcceptedAfterWalletError(ctx context.Context, paymentHash string, amountSats int64, retryBrief bool) (bool, error) {
+	attempts := 1
+	if retryBrief {
+		attempts = 3
+	}
+	var lastErr error
+	for i := 0; i < attempts; i++ {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		accepted, err := s.acceptedHolds.IsAcceptedHold(ctx, paymentHash, amountSats)
+		if err == nil && accepted {
+			return true, nil
+		}
+		lastErr = err
+		if i == attempts-1 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			if lastErr != nil {
+				return false, lastErr
+			}
+			return false, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return false, lastErr
 }
 
 func (s *Service) waitForAcceptedHold(ctx context.Context, paymentHash string, amountSats int64) (bool, error) {

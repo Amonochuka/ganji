@@ -1483,7 +1483,7 @@ func TestFundDealLocksAfterAcceptedHold(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected funding to succeed, got %v", err)
 	}
-	if publicDeal.Status != StatusWorkSubmitted {
+	if publicDeal.Status != StatusLocked {
 		t.Fatalf("expected accepted hold to lock deal view, got %s", publicDeal.Status)
 	}
 	if repo.milestones[m.ID].Status != MilestoneInProgress && repo.milestones[m.ID].Status != MilestoneFunded {
@@ -1571,7 +1571,7 @@ func TestFundDealSucceedsWhenWebhookAlreadyLocked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected funding to tolerate webhook lock, got %v", err)
 	}
-	if publicDeal.Status != StatusWorkSubmitted {
+	if publicDeal.Status != StatusLocked {
 		t.Fatalf("expected locked deal view, got %s", publicDeal.Status)
 	}
 }
@@ -1672,8 +1672,47 @@ func TestFundDealRefreshesStaleHoldAfterDefiniteWalletRefusal(t *testing.T) {
 	if stored.Status != MilestoneInProgress {
 		t.Fatalf("expected refreshed milestone in progress, got %s", stored.Status)
 	}
-	if publicDeal.Status != StatusWorkSubmitted {
+	if publicDeal.Status != StatusLocked {
 		t.Fatalf("expected locked deal view, got %s", publicDeal.Status)
+	}
+}
+
+func TestFundDealSucceedsWhenWalletPayTimesOutAfterHoldAccepted(t *testing.T) {
+	allowLocalWalletURLsForTest(t)
+	repo := newFakeDealRepo()
+	deal := lockedDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+	deal.Status = StatusAwaitingPayment
+	m := addFundedMilestone(repo, deal, 1, 5000, MilestoneAwaitingPayment)
+	m.CheckingID = "checking-1"
+	m.Invoice = "lnbc-hold"
+	m.PreimageHash = "aa"
+	m.Preimage = "pre"
+
+	escrow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"paid":false}`))
+	}))
+	defer escrow.Close()
+
+	wallet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusGatewayTimeout)
+		_, _ = w.Write([]byte(`{"detail":"hold invoice waiting"}`))
+	}))
+	defer wallet.Close()
+
+	// Initial refresh: false; post-wallet-error hold check: true; waitForAcceptedHold: true.
+	checker := &sequenceAcceptedHoldChecker{results: []bool{false, true, true}}
+	service := NewService(repo, lnbits.NewClient(lnbits.Config{URL: escrow.URL, APIKey: "invoice-key"}), WithAcceptedHoldChecker(checker))
+
+	publicDeal, err := service.FundDeal(context.Background(), deal.ShareToken, m.ID, wallet.URL, "wallet-admin-key")
+	if err != nil {
+		t.Fatalf("expected accepted hold after wallet timeout to succeed, got %v", err)
+	}
+	if publicDeal.Status != StatusLocked {
+		t.Fatalf("expected locked deal view, got %s", publicDeal.Status)
+	}
+	if repo.milestones[m.ID].Status != MilestoneInProgress {
+		t.Fatalf("expected milestone in progress, got %s", repo.milestones[m.ID].Status)
 	}
 }
 
