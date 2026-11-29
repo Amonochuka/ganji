@@ -324,6 +324,7 @@ func (h *Handler) DisputeDeal(c *gin.Context) {
 
 type payeeInvoiceRequest struct {
 	PayeeInvoice string `json:"payee_invoice" binding:"required"`
+	MilestoneID  string `json:"milestone_id,omitempty"`
 }
 
 func (h *Handler) UpdatePayeeInvoice(c *gin.Context) {
@@ -336,7 +337,7 @@ func (h *Handler) UpdatePayeeInvoice(c *gin.Context) {
 		return
 	}
 
-	deal, err := h.service.UpdatePayeeInvoice(c.Request.Context(), userID, dealID, req.PayeeInvoice)
+	deal, err := h.service.UpdateMilestonePayeeInvoice(c.Request.Context(), userID, dealID, req.MilestoneID, req.PayeeInvoice)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidInput),
@@ -344,7 +345,7 @@ func (h *Handler) UpdatePayeeInvoice(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
 		case errors.Is(err, ErrForbidden):
 			c.JSON(http.StatusForbidden, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrDealNotFound):
+		case errors.Is(err, ErrDealNotFound), errors.Is(err, ErrMilestoneNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{
@@ -356,7 +357,7 @@ func (h *Handler) UpdatePayeeInvoice(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "payee invoice updated",
-		"deal":    deal.View(),
+		"deal":    h.service.dealViewWithMilestones(c.Request.Context(), deal),
 	})
 }
 

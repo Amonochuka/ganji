@@ -13,7 +13,12 @@ import (
 // re-approving then forwards the funds to the new invoice. Frozen once the deal
 // is released or refunded.
 func (s *Service) UpdatePayeeInvoice(ctx context.Context, userID, dealID, bolt11 string) (*Deal, error) {
+	return s.UpdateMilestonePayeeInvoice(ctx, userID, dealID, "", bolt11)
+}
+
+func (s *Service) UpdateMilestonePayeeInvoice(ctx context.Context, userID, dealID, milestoneID, bolt11 string) (*Deal, error) {
 	dealID = strings.TrimSpace(dealID)
+	milestoneID = strings.TrimSpace(milestoneID)
 	bolt11 = strings.TrimSpace(bolt11)
 
 	if dealID == "" {
@@ -45,28 +50,45 @@ func (s *Service) UpdatePayeeInvoice(ctx context.Context, userID, dealID, bolt11
 	if len(ms) == 0 {
 		return nil, fmt.Errorf("%w: deal has no milestones", ErrInvalidTransition)
 	}
-	var active *Milestone
-	for i := range ms {
-		if ms[i].Status == MilestoneReleased || ms[i].Status == MilestoneRefunded || ms[i].Status == MilestoneExited {
-			continue
+	var target *Milestone
+	if milestoneID != "" {
+		for i := range ms {
+			if ms[i].ID == milestoneID {
+				target = &ms[i]
+				break
+			}
 		}
-		active = &ms[i]
-		break
+		if target == nil {
+			return nil, ErrMilestoneNotFound
+		}
+		if target.Status == MilestoneReleased || target.Status == MilestoneRefunded || target.Status == MilestoneExited {
+			return nil, fmt.Errorf("%w: payee invoice is frozen once milestone %d is %s", ErrInvalidTransition, target.Order, target.Status)
+		}
+	} else {
+		for i := range ms {
+			if ms[i].Status == MilestoneReleased || ms[i].Status == MilestoneRefunded || ms[i].Status == MilestoneExited {
+				continue
+			}
+			target = &ms[i]
+			break
+		}
 	}
-	if active == nil {
+	if target == nil {
 		return nil, fmt.Errorf("%w: no open milestone is waiting for a payout invoice", ErrInvalidTransition)
 	}
-	if err := s.validatePayeeInvoiceAmount(ctx, bolt11, active.AmountSats); err != nil {
+	if err := s.validatePayeeInvoiceAmount(ctx, bolt11, target.AmountSats); err != nil {
 		return nil, err
 	}
 
-	if err := s.repo.UpdatePayeeInvoice(ctx, dealID, bolt11); err != nil {
-		return nil, fmt.Errorf("updating payee invoice: %w", err)
-	}
-	if err := s.repo.UpdateMilestonePayeeInvoice(ctx, active.ID, bolt11); err != nil {
+	if err := s.repo.UpdateMilestonePayeeInvoice(ctx, target.ID, bolt11); err != nil {
 		return nil, fmt.Errorf("updating milestone payee invoice: %w", err)
 	}
+	if target.Order <= 1 || ActiveMilestone(ms) != nil && ActiveMilestone(ms).ID == target.ID {
+		if err := s.repo.UpdatePayeeInvoice(ctx, dealID, bolt11); err != nil {
+			return nil, fmt.Errorf("updating payee invoice: %w", err)
+		}
+		deal.PayeeInvoice = bolt11
+	}
 
-	deal.PayeeInvoice = bolt11
 	return deal, nil
 }
