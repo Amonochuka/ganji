@@ -1640,3 +1640,61 @@ func TestDisputeDealBlockedWhenMilestonePayoutInProgress(t *testing.T) {
 		t.Fatalf("deal status must remain work_submitted, got %s", repo.deals[deal.ID].Status)
 	}
 }
+
+func TestReleaseMilestoneDoesNotSettleHoldWhenPayeeInvoiceInvalid(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+	// Set an undecodable / invalid payee invoice.
+	m.PayeeInvoice = "invalid-invoice"
+	repo.milestones[m.ID] = m
+
+	_, err := service.ReleaseMilestone(context.Background(), deal, m.ID)
+	if !errors.Is(err, ErrPayoutFailed) {
+		t.Fatalf("expected ErrPayoutFailed, got %v", err)
+	}
+	// Critical: SettleHold must NOT have been called.
+	if atomic.LoadInt32(&ln.settleCount) != 0 {
+		t.Fatalf("escrow hold must not be settled when payee invoice is invalid, got settleCount=%d", atomic.LoadInt32(&ln.settleCount))
+	}
+	// Payout attempt tracking should be cleared because hold was never settled.
+	if repo.milestones[m.ID].PayoutAttemptedAt.Valid {
+		t.Fatalf("payout attempt tracking should be cleared when hold was not settled")
+	}
+}
+
+func TestReconcileMilestonePayoutConfirmsAtomically(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+	m.PayoutAttemptedAt = sql.NullTime{Time: time.Now(), Valid: true}
+	repo.milestones[m.ID] = m
+
+	// Configure mock LNbits so checking the hold reports SETTLED and payout reports SETTLED.
+	ln.holdStatusByID[m.CheckingID] = "SETTLED"
+	ln.payoutStatusByID["payout-chk-999"] = "SETTLED"
+
+	reconciled, err := service.ReconcileMilestonePayout(context.Background(), "op@example.com", deal.ID, m.ID, ReconcileConfirmPayout, "payout-chk-999")
+	if err != nil {
+		t.Fatalf("ReconcileMilestonePayout confirm failed: %v", err)
+	}
+	if reconciled.Status != MilestoneReleased {
+		t.Fatalf("expected milestone released, got %s", reconciled.Status)
+	}
+	if reconciled.PayoutCheckingID != "payout-chk-999" {
+		t.Fatalf("expected payout checking ID recorded, got %q", reconciled.PayoutCheckingID)
+	}
+	if repo.milestones[m.ID].Status != MilestoneReleased || repo.milestones[m.ID].PayoutCheckingID != "payout-chk-999" {
+		t.Fatalf("repo state must reflect released and payout checking id")
+	}
+}

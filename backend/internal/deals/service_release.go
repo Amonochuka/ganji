@@ -65,6 +65,9 @@ func (s *Service) ApproveDeal(ctx context.Context, email, dealID string) (*Deal,
 		return nil, fmt.Errorf("%w: no milestone available for approval", ErrInvalidTransition)
 	}
 	target := ms[idx]
+	if err := ensurePriorMilestonesTerminal(ms, target.Order); err != nil {
+		return nil, err
+	}
 	if _, err := s.releaseMilestoneViaCanonicalPath(ctx, deal, &target); err != nil {
 		return nil, err
 	}
@@ -73,8 +76,12 @@ func (s *Service) ApproveDeal(ctx context.Context, email, dealID string) (*Deal,
 	if err == nil {
 		deal.Status = nextStatus
 	}
-	if rel != nil && rel.Status == MilestoneReleased && nextStatus == StatusReleased {
-		s.notifyReleased(deal)
+	if rel != nil && rel.Status == MilestoneReleased {
+		if nextStatus == StatusReleased {
+			s.notifyReleased(deal)
+		} else {
+			s.notifyMilestoneMoved(deal, target.Order, target.Order+1)
+		}
 	}
 	fresh, _ := s.repo.GetDealByID(ctx, deal.ID)
 	if fresh != nil {

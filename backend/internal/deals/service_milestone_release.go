@@ -133,17 +133,21 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 
 	// Phase 2: money legs outside lock/tx.
 	if !confirmed {
-		if err := s.settleMilestoneHoldGuarded(ctx, m); err != nil {
-			_ = s.repo.ClearMilestonePayoutTracking(ctx, m.ID)
-			return nil, err
-		}
 		payee := m.PayeeInvoice
 		if payee == "" && m.Order <= 1 {
 			payee = deal.PayeeInvoice
 		}
 		if err := s.validatePayeeInvoiceAmount(ctx, payee, m.AmountSats); err != nil {
-			_ = s.repo.ClearMilestonePayoutTracking(ctx, m.ID)
+			if settled, _ := s.isMilestoneHoldSettled(ctx, m); !settled {
+				_ = s.repo.ClearMilestonePayoutTracking(ctx, m.ID)
+			}
 			return nil, fmt.Errorf("%w: %v", ErrPayoutFailed, err)
+		}
+		if err := s.settleMilestoneHoldGuarded(ctx, m); err != nil {
+			if settled, checkErr := s.isMilestoneHoldSettled(ctx, m); checkErr == nil && !settled {
+				_ = s.repo.ClearMilestonePayoutTracking(ctx, m.ID)
+			}
+			return nil, err
 		}
 		id, err := s.lnbits.PayInvoice(ctx, payee)
 		if err != nil {
@@ -259,9 +263,13 @@ func (s *Service) PublicAcceptNextMilestone(ctx context.Context, shareToken, mil
 	}
 	rel, _ := s.repo.GetMilestoneByID(ctx, target.ID)
 	nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
-	if err == nil && rel != nil && rel.Status == MilestoneReleased && nextStatus == StatusReleased {
-		deal.Status = StatusReleased
-		s.notifyReleased(deal)
+	if err == nil && rel != nil && rel.Status == MilestoneReleased {
+		if nextStatus == StatusReleased {
+			deal.Status = StatusReleased
+			s.notifyReleased(deal)
+		} else {
+			s.notifyMilestoneMoved(deal, target.Order, target.Order+1)
+		}
 	}
 	return s.GetPublicDeal(ctx, shareToken)
 }
@@ -397,12 +405,22 @@ func (s *Service) ReconcileMilestonePayout(ctx context.Context, operatorEmail, d
 		if err != nil || !settled {
 			return nil, fmt.Errorf("%w: milestone hold is not settled; cannot confirm payout without settled escrow", ErrInvalidInput)
 		}
+		tx, err := s.repo.BeginTx(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("begin transaction: %w", err)
+		}
+		defer tx.Rollback()
+		repo := s.repo.WithTx(tx)
+
 		now := time.Now().UTC()
-		if err := s.repo.UpdateMilestoneStatus(ctx, m.ID, MilestoneReleased, &now); err != nil {
+		if err := repo.UpdateMilestoneStatus(ctx, m.ID, MilestoneReleased, &now); err != nil {
 			return nil, err
 		}
-		if err := s.repo.UpdateMilestonePayout(ctx, m.ID, payoutCheckingID); err != nil {
+		if err := repo.UpdateMilestonePayout(ctx, m.ID, payoutCheckingID); err != nil {
 			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, fmt.Errorf("commit transaction: %w", err)
 		}
 		m.Status = MilestoneReleased
 		m.PayoutCheckingID = payoutCheckingID
