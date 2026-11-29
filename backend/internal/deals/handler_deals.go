@@ -451,8 +451,12 @@ func (h *Handler) ExitDeal(c *gin.Context) {
 
 	if err := h.service.ExitDeal(c.Request.Context(), dealID); err != nil {
 		switch {
-		case errors.Is(err, ErrInvalidInput):
+		case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrInvalidTransition):
 			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
+		case errors.Is(err, ErrDealNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
+		case errors.Is(err, ErrPayoutInFlight):
+			c.JSON(http.StatusConflict, gin.H{"error": safeDealMessage(err)})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		}

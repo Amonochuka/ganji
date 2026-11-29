@@ -984,6 +984,66 @@ func TestExitPreSubmissionRefundsAndPostSubmissionDisputes(t *testing.T) {
 	if atomic.LoadInt32(&ln.payCount) != 0 {
 		t.Fatal("exit must never pay the freelancer")
 	}
+	if repo.deals[deal.ID].Status != StatusDisputed || repo.deals[deal.ID].DisputeReason == "" {
+		t.Fatalf("expected deal disputed with reason, got status=%s reason=%q", repo.deals[deal.ID].Status, repo.deals[deal.ID].DisputeReason)
+	}
+}
+
+func TestExitDealReturnsErrorWhenAllMilestonesTerminal(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.Status = StatusReleased
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	repo.milestones["ms-1"] = escrowMilestone(deal.ID, "ms-1", 1, MilestoneReleased)
+	repo.milestones["ms-2"] = escrowMilestone(deal.ID, "ms-2", 2, MilestoneRefunded)
+
+	err := service.ExitDeal(context.Background(), deal.ID)
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition on terminal deal exit, got %v", err)
+	}
+}
+
+func TestExitDealReturnsErrorWhenAllNonTerminalDisputed(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.Status = StatusDisputed
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	repo.milestones["ms-1"] = escrowMilestone(deal.ID, "ms-1", 1, MilestoneReleased)
+	repo.milestones["ms-2"] = escrowMilestone(deal.ID, "ms-2", 2, MilestoneDisputed)
+
+	err := service.ExitDeal(context.Background(), deal.ID)
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition when all non-terminal milestones are disputed, got %v", err)
+	}
+}
+
+func TestExitDealBlockedWhenPostSubmissionPayoutInProgress(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+	m.PayoutAttemptedAt = sql.NullTime{Time: time.Now(), Valid: true}
+	repo.milestones["ms-1"] = m
+
+	err := service.ExitDeal(context.Background(), deal.ID)
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition when payout attempted on submitted milestone, got %v", err)
+	}
+	if repo.milestones["ms-1"].Status != MilestoneWorkSubmitted {
+		t.Fatalf("milestone must stay work_submitted, got %s", repo.milestones["ms-1"].Status)
+	}
 }
 
 // --- Public reject / accept-next / share-token auth ---

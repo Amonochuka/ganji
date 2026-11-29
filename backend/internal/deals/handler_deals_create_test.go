@@ -127,3 +127,24 @@ func newTestServer(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler(w, r) }))
 }
+
+func TestExitDealEndpointMapsInvalidTransitionTo400(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+	deal.Status = StatusReleased
+	for _, m := range repo.milestones {
+		if m.DealID == deal.ID {
+			m.Status = MilestoneReleased
+		}
+	}
+
+	service := newTestService(repo)
+	router := newTestDealRouter(t, service, "freelancer-1", "freelancer@example.com")
+	resp := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/deals/deal-1/exit", nil)
+	router.ServeHTTP(resp, req)
+
+	if resp.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on terminal exit, got %d: %s", resp.Code, resp.Body.String())
+	}
+}
