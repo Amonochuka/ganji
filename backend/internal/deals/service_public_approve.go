@@ -6,8 +6,9 @@ import (
 )
 
 // PublicApproveDeal allows a client to approve a deal from the public share link.
-// Milestone mode: releases the next submitted/completed milestone escrow independently without auto-funding or starting other milestones; marks the deal released once all milestones are released.
-// Legacy mode (no milestones / deal-level escrow): releases the single deal hold.
+// Releases the next submitted/completed milestone escrow independently without
+// auto-funding or starting other milestones; marks the deal released once all
+// milestones are released.
 func (s *Service) PublicApproveDeal(ctx context.Context, shareToken string) (*Deal, error) {
 	if shareToken == "" {
 		return nil, fmt.Errorf("%w: share token is required", ErrInvalidInput)

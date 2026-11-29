@@ -37,7 +37,6 @@ export default function CreateDealPage() {
   const { user, tokens, isLoading: authLoading } = useAuth();
 
   const [title, setTitle] = useState("");
-  const [amountSats, setAmountSats] = useState("");
   const [sourcePlatform, setSourcePlatform] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [payeeInvoice, setPayeeInvoice] = useState("");
@@ -49,7 +48,7 @@ export default function CreateDealPage() {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [milestoneMode, setMilestoneMode] = useState(false);
-  const [milestones, setMilestones] = useState<MilestoneDraft[]>([{ title: "Milestone 1", amount_sats: "", work_start_date: dateInputOffset(0), work_due_date: dateInputOffset(7) }]);
+  const [milestones, setMilestones] = useState<MilestoneDraft[]>([{ title: "", amount_sats: "", work_start_date: dateInputOffset(0), work_due_date: dateInputOffset(7) }]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -121,26 +120,20 @@ export default function CreateDealPage() {
       return;
     }
 
-    const target = milestoneMode
-      ? {
-          amount: /^\d+$/.test(milestones[0].amount_sats.trim()) ? parseInt(milestones[0].amount_sats, 10) : 0,
-          dueDate: milestones[0].work_due_date,
-          memo: `${title.trim() || "Ganji payout"} — M1: ${milestones[0].title.trim() || "Milestone 1"}`,
-          label: "M1",
-        }
-      : {
-          amount: /^\d+$/.test(amountSats.trim()) ? parseInt(amountSats, 10) : 0,
-          dueDate: dateInputOffset(7),
-          memo: title.trim() || "Ganji payout",
-          label: "the deal",
-        };
+    const target = {
+      amount: /^\d+$/.test(milestones[0].amount_sats.trim()) ? parseInt(milestones[0].amount_sats, 10) : 0,
+      dueDate: milestones[0].work_due_date,
+      memo: milestoneMode
+        ? `${title.trim() || "Ganji payout"} — M1: ${milestones[0].title.trim() || "Milestone 1"}`
+        : (title.trim() || "Ganji payout"),
+    };
 
     if (target.amount <= 0) {
-      setError(`Enter a positive amount for ${target.label} before generating an invoice`);
+      setError("Enter a positive amount for M1 before generating an invoice");
       return;
     }
     if (invoiceExpirySeconds(target.dueDate) <= 0) {
-      setError(`The due date for ${target.label} must be in the future before generating an invoice`);
+      setError("The due date for M1 must be in the future before generating an invoice");
       return;
     }
 
@@ -159,6 +152,10 @@ export default function CreateDealPage() {
       if (milestoneMode) {
         setMilestones((prev) =>
           prev.map((m, i) => (i === 0 ? { ...m, payee_invoice: res.invoice.bolt11 } : { ...m, payee_invoice: undefined }))
+        );
+      } else {
+        setMilestones((prev) =>
+          prev.map((m, i) => (i === 0 ? { ...m, payee_invoice: res.invoice.bolt11 } : m))
         );
       }
       setPayeeInvoice(res.invoice.bolt11);
@@ -184,9 +181,7 @@ export default function CreateDealPage() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail.trim())) return setError("Enter a valid client email");
     if (!payeeInvoice.trim().startsWith("lnbc")) return setError("Payee invoice must be a valid Lightning invoice (starts with lnbc)");
 
-    const draftMilestones: MilestoneDraft[] = milestoneMode
-      ? milestones
-      : [{ title: title.trim(), amount_sats: amountSats, payee_invoice: payeeInvoice, work_start_date: dateInputOffset(0), work_due_date: dateInputOffset(7) }];
+    const draftMilestones: MilestoneDraft[] = milestones;
     const parsed = draftMilestones.map((m, idx) => {
       const days = scheduleDays(m.work_start_date, m.work_due_date);
       return {
@@ -258,7 +253,7 @@ export default function CreateDealPage() {
           <div className="mb-8 text-center">
             <Link href="/dashboard" className="inline-flex items-center gap-2 text-sm text-ink-500 hover:text-ink-300 mb-6 block text-left">← Back to Dashboard</Link>
             <h1 className="font-display text-3xl font-semibold text-ink-100 mb-2">Create New Deal</h1>
-            <p className="text-ink-500">Set up Lightning escrow. Every deal gets a dated milestone; enable splitting for sequential holds (M1 funded/released, then M2).</p>
+            <p className="text-ink-500">Set up Lightning escrow. Every deal has at least one dated milestone — enable splitting for sequential holds (M1 funded/released, then M2, etc.).</p>
           </div>
 
           <div className="vault-card p-6 md:p-8 vault-seam">
@@ -272,38 +267,46 @@ export default function CreateDealPage() {
                   <input type="checkbox" checked={milestoneMode} onChange={(e) => setMilestoneMode(e.target.checked)} />
                   Split into sequential milestones (per-milestone escrow holds)
                 </label>
-                {!milestoneMode ? (
-                  <Input label="Amount (sats)" type="number" name="amount_sats" autoComplete="off" required value={amountSats} onChange={(e) => setAmountSats(e.target.value)} placeholder="500000" min="1" />
-                ) : (
-                  <div className="space-y-3">
+                <div className="space-y-3">
+                  {milestoneMode && (
                     <p className="text-xs text-ink-500">Client funds M1 first; after release, M2 is funded. Total: <span className="font-mono text-ink-200">{formatCurrency(milestonesTotal)}</span></p>
-                    {milestones.map((m, i) => (
-                      <div key={i} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-2 items-end">
+                  )}
+                  {milestones.map((m, i) => (
+                    <div key={i} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-2 items-end">
+                      {milestoneMode && (
                         <div className="md:col-span-3">
                           <Input label={i === 0 ? "Milestone title" : `Milestone ${i + 1} title`} type="text" value={m.title} onChange={(e) => updateMilestone(i, { title: e.target.value })} placeholder={`Milestone ${i + 1}`} />
                         </div>
-                        <div className="md:col-span-2">
-                          <Input label={i === 0 ? "Amount (sats)" : `Milestone ${i + 1} sats`} type="number" value={m.amount_sats} onChange={(e) => updateMilestone(i, { amount_sats: e.target.value })} placeholder="250000" min="1" />
-                        </div>
-                        <div className="md:col-span-2">
-                          <Input label="Work start date" type="date" value={m.work_start_date} onChange={(e) => updateMilestone(i, { work_start_date: e.target.value })} />
-                        </div>
-                        <div className="md:col-span-2">
-                          <Input label="Work due date" type="date" value={m.work_due_date} onChange={(e) => updateMilestone(i, { work_due_date: e.target.value })} />
-                        </div>
-                        <div className="md:col-span-1">
-                          <span className="block pb-2 text-xs text-ink-500">{scheduleDays(m.work_start_date, m.work_due_date) || "—"} days</span>
-                        </div>
+                      )}
+                      <div className={milestoneMode ? "md:col-span-2" : "md:col-span-4"}>
+                        <Input label={milestoneMode && i > 0 ? `Milestone ${i + 1} sats` : "Amount (sats)"} type="number" value={m.amount_sats} onChange={(e) => updateMilestone(i, { amount_sats: e.target.value })} placeholder="250000" min="1" />
+                      </div>
+                      <div className="md:col-span-2">
+                        <Input label="Work start date" type="date" value={m.work_start_date} onChange={(e) => updateMilestone(i, { work_start_date: e.target.value })} />
+                      </div>
+                      <div className="md:col-span-2">
+                        <Input label="Work due date" type="date" value={m.work_due_date} onChange={(e) => updateMilestone(i, { work_due_date: e.target.value })} />
+                      </div>
+                      <div className="md:col-span-1">
+                        <span className="block pb-2 text-xs text-ink-500">{scheduleDays(m.work_start_date, m.work_due_date) || "—"} days</span>
+                      </div>
+                      {milestoneMode && (
                         <div className="md:col-span-2">
                           <Button type="button" variant="ghost" size="sm" onClick={() => removeMilestone(i)} disabled={milestones.length <= 1}>Remove</Button>
                         </div>
-                        {m.payee_invoice && <p className="md:col-span-12 text-xs text-green-400">Payout invoice ready for M{i + 1}.</p>}
-                      </div>
-                    ))}
-                    <p className="text-xs text-ink-500">Freelancer-set work dates define each milestone window. Escrow hold expiry and generated payout-invoice expiry follow the due date.</p>
+                      )}
+                      {m.payee_invoice && <p className="md:col-span-12 text-xs text-green-400">Payout invoice ready{milestoneMode ? ` for M${i + 1}` : ""}.</p>}
+                    </div>
+                  ))}
+                  <p className="text-xs text-ink-500">
+                    {milestoneMode
+                      ? "Freelancer-set work dates define each milestone window. Escrow hold expiry and generated payout-invoice expiry follow the due date."
+                      : "Work dates define the escrow hold window. The hold invoice expires at the due date."}
+                  </p>
+                  {milestoneMode && (
                     <Button type="button" variant="outline" size="sm" onClick={addMilestone}>Add milestone</Button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
               <div>
@@ -335,7 +338,7 @@ export default function CreateDealPage() {
             </form>
           </div>
 
-          <p className="mt-6 text-center text-xs text-ink-700">Single-step deals use one dated hold invoice and appear as one final milestone. In milestone mode, M1 gets a hold invoice after creation and later milestones are funded sequentially.</p>
+          <p className="mt-6 text-center text-xs text-ink-700">Every deal is backed by a dated Lightning escrow hold. Single-milestone deals use one hold; splitting creates sequential holds — M1 is funded and released before M2 is funded.</p>
         </div>
       </div>
 

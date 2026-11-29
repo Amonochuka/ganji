@@ -13,15 +13,14 @@ import (
 	"github.com/Amonochuka/ganji-backend/internal/storage"
 )
 
-// Artifacts
-//
 // UploadArtifact persists a deliverable (the file) for a deal and records its
-// storage reference. Only the freelancer can upload, and only while the active
-// work is still open — once submitted (or released/disputed/refunded) that
-// milestone's deliverable set is frozen. In milestone mode the upload must name
-// the active milestone, so M2 cannot reuse M1's artifacts. The file is streamed
-// straight into storage: the reader is size-capped so an oversized upload is
-// rejected without a byte being committed. If the DB record cannot be written
+// storage reference. Only the freelancer can upload, and only while the target
+// milestone is open (in_progress or funded) — once work is submitted, the
+// deal is disputed, or the deal is released/refunded, that milestone's
+// deliverable set is frozen. The upload must name the milestone it belongs to
+// so M2 cannot reuse M1's artifacts. The file is streamed straight into
+// storage: the reader is size-capped so an oversized upload is rejected
+// without a byte being committed. If the DB record cannot be written
 // afterwards, the just-saved blob is best-effort deleted so storage never
 // accumulates orphans.
 func (s *Service) MaxUploadBytes() int64 {
@@ -63,36 +62,25 @@ func (s *Service) UploadArtifact(ctx context.Context, userID, dealID, milestoneI
 	if err != nil {
 		return nil, err
 	}
-	if len(ms) > 0 {
-		switch deal.Status {
-		case StatusReleased, StatusRefunded, StatusDisputed:
-			return nil, fmt.Errorf("%w: uploads are no longer allowed", ErrInvalidInput)
+	switch deal.Status {
+	case StatusReleased, StatusRefunded, StatusDisputed:
+		return nil, fmt.Errorf("%w: uploads are no longer allowed", ErrInvalidInput)
+	}
+	if strings.TrimSpace(milestoneID) == "" {
+		return nil, fmt.Errorf("%w: milestone id is required for artifact upload", ErrInvalidInput)
+	}
+	var target *Milestone
+	for i := range ms {
+		if ms[i].ID == milestoneID {
+			target = &ms[i]
+			break
 		}
-		if strings.TrimSpace(milestoneID) == "" {
-			return nil, fmt.Errorf("%w: milestone id is required for artifact upload", ErrInvalidInput)
-		}
-		var target *Milestone
-		for i := range ms {
-			if ms[i].ID == milestoneID {
-				target = &ms[i]
-				break
-			}
-		}
-		if target == nil {
-			return nil, fmt.Errorf("%w: artifact must be attached to a milestone on this deal", ErrInvalidInput)
-		}
-		if target.Status != MilestoneInProgress && target.Status != MilestoneFunded {
-			return nil, fmt.Errorf("%w: milestone %d is not accepting deliverables", ErrInvalidTransition, target.Order)
-		}
-	} else {
-		switch deal.Status {
-		case StatusWorkSubmitted,
-			StatusReviewing,
-			StatusReleased,
-			StatusDisputed,
-			StatusRefunded:
-			return nil, fmt.Errorf("%w: uploads are no longer allowed", ErrInvalidInput)
-		}
+	}
+	if target == nil {
+		return nil, fmt.Errorf("%w: artifact must be attached to a milestone on this deal", ErrInvalidInput)
+	}
+	if target.Status != MilestoneInProgress && target.Status != MilestoneFunded {
+		return nil, fmt.Errorf("%w: milestone %d is not accepting deliverables", ErrInvalidTransition, target.Order)
 	}
 
 	key, err := artifactStorageKey(dealID, filename)
@@ -171,9 +159,7 @@ func (s *Service) DeleteArtifact(ctx context.Context, userID, dealID, artifactID
 		}
 	} else {
 		switch deal.Status {
-		case StatusLocked, StatusAwaitingPayment:
-			// allowed
-		default:
+		case StatusWorkSubmitted, StatusReviewing, StatusReleased, StatusDisputed, StatusRefunded:
 			return fmt.Errorf("%w: deliverables are frozen once work is submitted or the deal is closed", ErrInvalidTransition)
 		}
 	}

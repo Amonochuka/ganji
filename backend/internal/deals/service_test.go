@@ -521,7 +521,9 @@ func TestCreateDealCreatesHoldInvoice(t *testing.T) {
 		PayeeInvoice:   "lnbc5000n1...",
 	}
 
-	if err := service.CreateDeal(context.Background(), deal); err != nil {
+	if err := service.CreateDealWithMilestones(context.Background(), deal, []MilestoneInput{
+		{Title: "Build a site", AmountSats: 5000, DeliveryDays: 7},
+	}); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 

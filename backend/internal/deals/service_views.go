@@ -24,8 +24,7 @@ func ActiveMilestone(ms []Milestone) *Milestone {
 
 // dealViewWithMilestones builds a DealView for an authed deal response,
 // attaching milestone views and mirroring the active milestone's
-// invoice/checking/status so legacy consumers and the new milestone-aware
-// consumers see the same contract.
+// invoice/checking/status so all API consumers see a consistent contract.
 func (s *Service) dealViewWithMilestones(ctx context.Context, deal *Deal) DealView {
 	view := deal.View()
 	ms, err := s.repo.GetMilestonesByDeal(ctx, deal.ID)

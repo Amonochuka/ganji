@@ -50,14 +50,11 @@ func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, mile
 		deal.Status = StatusAwaitingPayment
 	}
 
+	if len(milestones) == 0 {
+		return fmt.Errorf("%w: at least one milestone is required; every deal uses milestone-based escrow", ErrInvalidInput)
+	}
 	if len(milestones) > maxMilestonesPerDeal {
 		return fmt.Errorf("%w: too many milestones", ErrInvalidInput)
-	}
-	if len(milestones) == 0 {
-		if deal.AmountSats <= 0 {
-			return fmt.Errorf("%w: amount must be greater than zero", ErrInvalidInput)
-		}
-		milestones = []MilestoneInput{{Title: deal.Title, AmountSats: deal.AmountSats, DeliveryDays: 7}}
 	}
 
 	var total int64

@@ -33,11 +33,11 @@ type generateInvoiceRequest struct {
 
 type createDealRequest struct {
 	Title          string           `json:"title" binding:"required"`
-	AmountSats     int64            `json:"amount_sats"` // required for legacy single-hold; derived from milestones when provided
+	AmountSats     int64            `json:"amount_sats"`             // derived from milestones; ignored if milestones are provided
 	SourcePlatform string           `json:"source_platform" binding:"required"`
 	ClientEmail    string           `json:"client_email" binding:"required"`
 	PayeeInvoice   string           `json:"payee_invoice" binding:"required"`
-	Milestones     []milestoneInput `json:"milestones,omitempty"` // sequential per-milestone holds (M1 funded first)
+	Milestones     []milestoneInput `json:"milestones"` // sequential per-milestone escrow holds (M1 funded first); required
 }
 
 func (h *Handler) CreateDeal(c *gin.Context) {
