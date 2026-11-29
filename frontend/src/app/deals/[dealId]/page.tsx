@@ -507,6 +507,21 @@ export default function DealDetailPage() {
   const clientCanResetPayout =
     deal.payout_reset_available ||
     milestones.some((milestone) => milestone.payout_reset_available);
+  const isDisputedDeal =
+    deal.status === "disputed" ||
+    milestones.some(
+      (milestone) =>
+        milestone.status === "disputed" || milestone.status === "rejected",
+    );
+  const hasExitableMilestone =
+    milestones.length === 0
+      ? deal.status !== "disputed"
+      : milestones.some(
+          (milestone) =>
+            !["released", "refunded", "exited", "disputed"].includes(
+              milestone.status,
+            ),
+        );
 
   return (
     <main className="flex min-h-screen flex-col bg-vault-bg">
@@ -636,7 +651,7 @@ export default function DealDetailPage() {
                 </dl>
               </div>
 
-              {deal.dispute_reason && (
+              {isDisputedDeal && deal.dispute_reason && (
                 <div className="vault-card p-6 vault-seam border-red-600/30 bg-red-600/5">
                   <h2 className="font-display text-lg font-semibold text-red-400 mb-2 flex items-center gap-2">
                     <StatusIcon status="disputed" /> Dispute
@@ -900,7 +915,8 @@ export default function DealDetailPage() {
                       </>
                     )}
                     {deal.status !== "released" &&
-                      deal.status !== "refunded" && (
+                      deal.status !== "refunded" &&
+                      hasExitableMilestone && (
                         <Button
                           variant="outline"
                           onClick={handleExitDeal}
@@ -982,13 +998,15 @@ export default function DealDetailPage() {
                       </div>
                     </div>
                   )}
-                  {deal.status !== "released" && deal.status !== "refunded" && (
-                    <p className="text-xs text-ink-400 mt-3">
-                      Exit mid-milestone (not submitted/approved): that
-                      milestone’s escrow hold is cancelled/refunded per
-                      redesign.
-                    </p>
-                  )}
+                  {deal.status !== "released" &&
+                    deal.status !== "refunded" &&
+                    hasExitableMilestone && (
+                      <p className="text-xs text-ink-400 mt-3">
+                        Exit mid-milestone (not submitted/approved): that
+                        milestone’s escrow hold is cancelled/refunded per
+                        redesign.
+                      </p>
+                    )}
                 </div>
               )}
 
@@ -1123,7 +1141,8 @@ export default function DealDetailPage() {
                         </Button>
                       )}
                     {deal.status !== "released" &&
-                      deal.status !== "refunded" && (
+                      deal.status !== "refunded" &&
+                      hasExitableMilestone && (
                         <Button
                           variant="danger"
                           onClick={handleExitDeal}

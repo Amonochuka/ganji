@@ -9,6 +9,7 @@ export function MilestoneRow({
   ms,
   isLast,
   canAct,
+  canFund = true,
   actionLoading,
   onFund,
   onPrepareInvoice,
@@ -19,6 +20,7 @@ export function MilestoneRow({
   ms: MilestoneView;
   isLast: boolean;
   canAct: boolean;
+  canFund?: boolean;
   actionLoading: string | null;
   onFund: () => void;
   onPrepareInvoice: () => void;
@@ -28,7 +30,7 @@ export function MilestoneRow({
 }) {
   const hasHoldInvoice = ms.status === "awaiting_payment" && !!ms.invoice;
   const canFundMilestone =
-    ms.status === "pending" || ms.status === "awaiting_payment";
+    canFund && (ms.status === "pending" || ms.status === "awaiting_payment");
   const actionable =
     canAct && (ms.status === "work_submitted" || ms.status === "completed");
   return (

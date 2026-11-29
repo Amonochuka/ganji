@@ -284,14 +284,24 @@ export default function PublicDealPage() {
     );
   }
 
+  const milestones = deal.milestones || [];
+  const hasMilestones = milestones.length > 0;
   const isPaid = deal.status === "released";
   const isRefunded = deal.status === "refunded";
-  const isDisputed = deal.status === "disputed";
+  const hasDisputedMilestone = milestones.some(
+    (ms) => ms.status === "disputed" || ms.status === "rejected",
+  );
+  const isDisputed =
+    deal.status === "disputed" || (hasMilestones && hasDisputedMilestone);
+  const hasExitableMilestone =
+    !hasMilestones ||
+    milestones.some(
+      (ms) =>
+        !["released", "refunded", "exited", "disputed"].includes(ms.status),
+    );
   const canApproveDeal = deal.status === "work_submitted" || deal.status === "reviewing";
   const fundsHeld = ["locked", "work_submitted", "reviewing"].includes(deal.status);
   const canResetDealPayout = !!deal.payout_reset_available;
-  const milestones = deal.milestones || [];
-  const hasMilestones = milestones.length > 0;
   const activeMilestone =
     milestones.find((ms) => !["released", "refunded", "exited"].includes(ms.status)) ||
     milestones[milestones.length - 1];
@@ -311,7 +321,13 @@ export default function PublicDealPage() {
   const showInvoiceBox = hasMilestones
     ? !!awaitingMilestone?.invoice
     : deal.status === "awaiting_payment" && !!deal.invoice;
-  const terminal = isPaid || isRefunded;
+  const terminal =
+    isPaid ||
+    isRefunded ||
+    (hasMilestones &&
+      milestones.every((ms) =>
+        ["released", "refunded", "exited"].includes(ms.status),
+      ));
 
   return (
     <main className="flex min-h-screen flex-col bg-vault-bg">
@@ -339,7 +355,7 @@ export default function PublicDealPage() {
               <p className="font-mono text-3xl font-medium text-ink-100 mono-tabular">{formatCurrency(deal.amount_sats)}</p>
             </div>
 
-            {deal.dispute_reason && (
+            {isDisputed && deal.dispute_reason && (
               <div className="mb-6 p-4 rounded-lg bg-red-600/10 border border-red-600/30">
                 <p className="flex items-center justify-center gap-1.5 font-medium text-red-400 mb-1"><StatusIcon status="disputed" /> Dispute / Issue</p>
                 <p className="text-sm text-ink-300">{deal.dispute_reason}</p>
@@ -515,6 +531,7 @@ export default function PublicDealPage() {
                     ms={ms}
                     isLast={i === milestones.length - 1}
                     canAct={clientAuthorized && !terminal}
+                    canFund={!terminal && !isDisputed}
                     actionLoading={actionLoading}
                     onFund={() => openFundDialog(ms.id, `milestone ${ms.order}`)}
                     onPrepareInvoice={() => handlePrepareInvoice(ms.id)}
@@ -538,7 +555,7 @@ export default function PublicDealPage() {
                 </div>
               </div>
             )}
-            {!terminal && clientAuthorized && (
+            {!terminal && clientAuthorized && hasExitableMilestone && (
               <div className="mt-5 pt-4 border-t border-vault-border">
                 <Button variant="danger" className="w-full" onClick={handleExit} isLoading={actionLoading === "exit"} disabled={!!actionLoading}>
                   Exit Deal
