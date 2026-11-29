@@ -29,30 +29,46 @@ func (s *Service) SweepExpiredHolds(ctx context.Context) (int, error) {
 				continue
 			}
 			switch m.Status {
-			case MilestoneReleased, MilestoneRefunded:
+			case MilestoneReleased, MilestoneRefunded, MilestoneExited:
+				continue
+			}
+			if m.PayoutAttemptedAt.Valid || m.PayoutCheckingID != "" {
 				continue
 			}
 			payment, err := s.lnbits.CheckPayment(ctx, m.CheckingID)
 			if err != nil {
 				continue
 			}
+			isExpiredHold := false
 			switch payment.Details.Status {
-			case "UNPAID", "EXPIRED", "CANCELLED":
-				// Guard against concurrent approve/refund by only transitioning
-				// from the status we observed.
-				transitioned, err := s.repo.UpdateMilestoneStatusIfCurrent(ctx, m.ID, m.Status, MilestoneRefunded)
-				if err != nil || !transitioned {
-					continue
+			case "EXPIRED", "CANCELLED":
+				isExpiredHold = true
+			case "UNPAID":
+				// If the milestone was never funded (still awaiting payment), "UNPAID"
+				// is the normal initial state before the client pays. Only mark
+				// refunded if it was already funded and the hold was released back.
+				if m.Status != MilestoneAwaitingPayment && m.Status != MilestonePending {
+					isExpiredHold = true
 				}
-				if _, err := s.repo.UpdateDealStatusFromMilestones(ctx, m.DealID); err == nil {
+			}
+			if !isExpiredHold {
+				continue
+			}
+
+			// Guard against concurrent approve/refund by only transitioning
+			// from the status we observed.
+			transitioned, err := s.repo.UpdateMilestoneStatusIfCurrent(ctx, m.ID, m.Status, MilestoneRefunded)
+			if err != nil || !transitioned {
+				continue
+			}
+			if nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, m.DealID); err == nil {
+				if nextStatus == StatusRefunded {
 					if deal, derr := s.repo.GetDealByID(ctx, m.DealID); derr == nil {
 						s.notifyRefunded(deal)
 					}
 				}
-				swept++
-			default:
-				// HOLD / ACCEPTED / SETTLED — funds still committed.
 			}
+			swept++
 		}
 	}
 

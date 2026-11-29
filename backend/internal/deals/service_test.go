@@ -1238,6 +1238,94 @@ func TestSweepSkipsDealMovedByConcurrentActor(t *testing.T) {
 	}
 }
 
+func TestSweepExpiredHoldsDoesNotRefundUnpaidAwaitingPayment(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+	deal.Status = StatusAwaitingPayment
+	for _, m := range repo.milestones {
+		if m.DealID == deal.ID {
+			m.Status = MilestoneAwaitingPayment
+		}
+	}
+
+	service := NewService(repo, newLNbitsClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"paid":false,"details":{"checking_id":"bb","status":"UNPAID"}}`))
+	}))
+
+	swept, err := service.SweepExpiredHolds(context.Background())
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if swept != 0 {
+		t.Fatalf("expected 0 swept for normal unpaid awaiting_payment, got %d", swept)
+	}
+	for _, m := range repo.milestones {
+		if m.DealID == deal.ID && m.Status != MilestoneAwaitingPayment {
+			t.Fatalf("expected milestone to remain awaiting_payment, got %s", m.Status)
+		}
+	}
+}
+
+func TestSweepExpiredHoldsRefundsExplicitlyExpiredAwaitingPayment(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+	deal.Status = StatusAwaitingPayment
+	for _, m := range repo.milestones {
+		if m.DealID == deal.ID {
+			m.Status = MilestoneAwaitingPayment
+		}
+	}
+
+	service := NewService(repo, newLNbitsClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"paid":false,"details":{"checking_id":"bb","status":"EXPIRED"}}`))
+	}))
+
+	swept, err := service.SweepExpiredHolds(context.Background())
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if swept != 1 {
+		t.Fatalf("expected 1 swept for explicitly expired hold, got %d", swept)
+	}
+	for _, m := range repo.milestones {
+		if m.DealID == deal.ID && m.Status != MilestoneRefunded {
+			t.Fatalf("expected milestone to be refunded, got %s", m.Status)
+		}
+	}
+}
+
+func TestSweepExpiredHoldsSkipsMilestoneWithPayoutInFlight(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+	deal.Status = StatusWorkSubmitted
+	for _, m := range repo.milestones {
+		if m.DealID == deal.ID {
+			m.Status = MilestoneWorkSubmitted
+			m.PayoutAttemptedAt = sql.NullTime{Time: time.Now(), Valid: true}
+		}
+	}
+
+	service := NewService(repo, newLNbitsClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"paid":false,"details":{"checking_id":"bb","status":"EXPIRED"}}`))
+	}))
+
+	swept, err := service.SweepExpiredHolds(context.Background())
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if swept != 0 {
+		t.Fatalf("expected 0 swept when payout is in-flight, got %d", swept)
+	}
+	for _, m := range repo.milestones {
+		if m.DealID == deal.ID && m.Status != MilestoneWorkSubmitted {
+			t.Fatalf("expected milestone to stay work_submitted, got %s", m.Status)
+		}
+	}
+}
+
 func TestDisputeDealGuardLosesToConcurrentRelease(t *testing.T) {
 	// A dispute racing an approve must not flip a released (money-moved) deal
 	// back to disputed: the guarded write reports the expected status is gone
