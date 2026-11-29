@@ -63,6 +63,39 @@ func TestDealResponsesRedactSecrets(t *testing.T) {
 	}
 }
 
+func TestPublicDealRedactsEscrowSecretsAndBalance(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-pub", "freelancer-1", "client@example.com")
+	deal.ShareToken = "share-pub-secret-check"
+	deal.Preimage = "raw-preimage-secret"
+
+	router := newTestPublicRouter(t, newTestService(repo), "")
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/public/deals/share-pub-secret-check", nil))
+	if resp.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", resp.Code, resp.Body.String())
+	}
+	body := resp.Body.String()
+	for _, forbidden := range []string{
+		`"preimage"`,
+		`"preimage_hash"`,
+		`"payee_invoice"`,
+		`"checking_id"`,
+		`"payout_checking_id"`,
+		`"client_email"`,
+		`"freelancer_id"`,
+		`"share_token"`,
+		`"balance"`,
+		"raw-preimage-secret",
+		"lnbc5000payee",
+	} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("public deal response leaks %q: %s", forbidden, body)
+		}
+	}
+}
+
 func TestPublicDealAuthorizationHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := newFakeDealRepo()
