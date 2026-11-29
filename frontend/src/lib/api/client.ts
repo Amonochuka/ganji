@@ -253,7 +253,7 @@ export const api = {
   },
 
   resolveMilestone(dealId: string, milestoneId: string, resolution: "release" | "refund", token: string) {
-    return this.post<{ message: string; deal: DealView }>(`/deals/${dealId}/milestones/${milestoneId}/resolve`, { resolution }, token);
+    return this.post<{ message: string; milestone_id: string; status: string }>(`/deals/${dealId}/milestones/${milestoneId}/resolve`, { resolution }, token);
   },
 
   exitDeal(dealId: string, token: string) {

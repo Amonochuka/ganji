@@ -21,7 +21,29 @@ func (h *Handler) ListDisputes(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"disputes": dealsView(disputed)})
+	views := make([]DealView, 0, len(disputed))
+	for i := range disputed {
+		views = append(views, h.service.dealViewWithMilestones(c.Request.Context(), &disputed[i]))
+	}
+	c.JSON(http.StatusOK, gin.H{"disputes": views})
+}
+
+func respondArbitrationError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, ErrInvalidInput),
+		errors.Is(err, ErrInvalidTransition):
+		c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
+	case errors.Is(err, ErrForbidden):
+		c.JSON(http.StatusForbidden, gin.H{"error": safeDealMessage(err)})
+	case errors.Is(err, ErrDealNotFound), errors.Is(err, ErrMilestoneNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
+	case errors.Is(err, ErrPayoutFailed):
+		c.JSON(http.StatusBadGateway, gin.H{"error": safeDealMessage(err)})
+	case errors.Is(err, ErrPayoutInFlight):
+		c.JSON(http.StatusConflict, gin.H{"error": safeDealMessage(err)})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+	}
 }
 
 // ResolveDispute closes a frozen dispute as an operator: release (settle +
@@ -38,21 +60,7 @@ func (h *Handler) ResolveDispute(c *gin.Context) {
 
 	deal, err := h.service.ResolveDispute(c.Request.Context(), email, dealID, req.Resolution)
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidInput),
-			errors.Is(err, ErrInvalidTransition):
-			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrForbidden):
-			c.JSON(http.StatusForbidden, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrDealNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrPayoutFailed):
-			c.JSON(http.StatusBadGateway, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrPayoutInFlight):
-			c.JSON(http.StatusConflict, gin.H{"error": safeDealMessage(err)})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
-		}
+		respondArbitrationError(c, err)
 		return
 	}
 
@@ -81,16 +89,7 @@ func (h *Handler) ResolveMilestone(c *gin.Context) {
 	}
 	m, err := h.service.ResolveMilestone(c.Request.Context(), operatorEmail, dealID, milestoneID, req.Resolution)
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrInvalidTransition), errors.Is(err, ErrPayoutInFlight):
-			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrForbidden):
-			c.JSON(http.StatusForbidden, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrDealNotFound), errors.Is(err, ErrMilestoneNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
-		}
+		respondArbitrationError(c, err)
 		return
 	}
 	msg := "milestone dispute resolved — escrow released to the freelancer"
@@ -106,9 +105,10 @@ func RegisterArbitrationRoutes(router gin.IRouter, h *Handler) {
 	group.POST("/:dealID/resolve", h.ResolveDispute)
 	group.POST("/deals/:dealID/milestones/:milestoneID/resolve", h.ResolveMilestone)
 
-	// Operator reconcile for hung milestone payouts.
-	reconcile := router.Group("/deals")
-	reconcile.POST("/:dealID/milestones/:milestoneID/reconcile", h.ReconcileMilestone)
+	// Operator milestone arbitration and reconcile endpoints.
+	dealsOp := router.Group("/deals")
+	dealsOp.POST("/:dealID/milestones/:milestoneID/resolve", h.ResolveMilestone)
+	dealsOp.POST("/:dealID/milestones/:milestoneID/reconcile", h.ReconcileMilestone)
 }
 
 type reconcileDealRequest struct {
@@ -130,18 +130,7 @@ func (h *Handler) ReconcileMilestone(c *gin.Context) {
 
 	m, err := h.service.ReconcileMilestonePayout(c.Request.Context(), email, dealID, milestoneID, req.Action, req.PayoutCheckingID)
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrInvalidTransition):
-			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrForbidden):
-			c.JSON(http.StatusForbidden, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrDealNotFound), errors.Is(err, ErrMilestoneNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrPayoutInFlight):
-			c.JSON(http.StatusConflict, gin.H{"error": safeDealMessage(err)})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
-		}
+		respondArbitrationError(c, err)
 		return
 	}
 

@@ -308,9 +308,14 @@ func (s *Service) ResolveMilestone(ctx context.Context, operatorEmail, dealID, m
 		if err != nil {
 			return nil, err
 		}
-		if nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID); err == nil && nextStatus == StatusReleased {
-			deal.Status = StatusReleased
-			s.notifyReleased(deal)
+		if nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID); err == nil {
+			if nextStatus != StatusDisputed {
+				_ = s.repo.UpdateDisputeResolution(ctx, deal.ID, nextStatus, operatorEmail)
+			}
+			if nextStatus == StatusReleased {
+				deal.Status = StatusReleased
+				s.notifyReleased(deal)
+			}
 		}
 		return rm, nil
 	case DisputeResolutionRefund:
@@ -331,7 +336,9 @@ func (s *Service) ResolveMilestone(ctx context.Context, operatorEmail, dealID, m
 		if err := s.repo.UpdateMilestoneStatus(ctx, m.ID, MilestoneRefunded, &now); err != nil {
 			return nil, err
 		}
-		_, _ = s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
+		if nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID); err == nil && nextStatus != StatusDisputed {
+			_ = s.repo.UpdateDisputeResolution(ctx, deal.ID, nextStatus, operatorEmail)
+		}
 		m.Status = MilestoneRefunded
 		m.CompletedAt = sql.NullTime{Time: now, Valid: true}
 		s.notifyExited(deal)

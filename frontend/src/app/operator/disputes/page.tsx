@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { api, type DealView } from "@/lib/api/api-client";
+import { getMilestoneStatusClass, getMilestoneStatusLabel } from "@/app/deals/[dealId]/deal-ui";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatCurrency } from "@/lib/utils/format";
 
@@ -33,6 +34,7 @@ export default function OperatorDisputesPage() {
     if (!tokens) return;
     try {
       setIsLoading(true);
+      setError(null);
       const res = await api.listDisputes(tokens.access_token);
       setDisputes(res.disputes);
     } catch (err) {
@@ -45,11 +47,30 @@ export default function OperatorDisputesPage() {
   async function handleResolve(dealId: string, resolution: "release" | "refund") {
     if (!tokens) return;
     setActionLoading(dealId + resolution);
+    setError(null);
     try {
       await api.resolveDispute(dealId, resolution, tokens.access_token);
       await fetchDisputes();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Resolve failed");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function handleResolveMilestone(
+    dealId: string,
+    milestoneId: string,
+    resolution: "release" | "refund",
+  ) {
+    if (!tokens) return;
+    setActionLoading(milestoneId + resolution);
+    setError(null);
+    try {
+      await api.resolveMilestone(dealId, milestoneId, resolution, tokens.access_token);
+      await fetchDisputes();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Milestone resolve failed");
     } finally {
       setActionLoading(null);
     }
@@ -82,40 +103,107 @@ export default function OperatorDisputesPage() {
             <div className="vault-card p-8 text-center text-ink-500">No disputed deals.</div>
           ) : (
             <div className="space-y-4">
-              {disputes.map((d) => (
-                <div key={d.id} className="vault-card p-6 vault-seam">
-                  <div className="flex items-start justify-between gap-4 mb-3">
-                    <div>
-                      <h3 className="font-display text-lg font-semibold text-ink-100">{d.title}</h3>
-                      <p className="text-sm text-ink-500 font-mono">{d.client_email}</p>
+              {disputes.map((d) => {
+                const milestones = d.milestones ?? [];
+                const disputedMilestones = milestones.filter(
+                  (m) => m.status === "disputed" || m.status === "rejected",
+                );
+                return (
+                  <div key={d.id} className="vault-card p-6 vault-seam">
+                    <div className="flex items-start justify-between gap-4 mb-3">
+                      <div>
+                        <h3 className="font-display text-lg font-semibold text-ink-100">{d.title}</h3>
+                        <p className="text-sm text-ink-500 font-mono">{d.client_email}</p>
+                      </div>
+                      <span className="text-sm font-mono text-ink-300">{formatCurrency(d.amount_sats)}</span>
                     </div>
-                    <span className="text-sm font-mono text-ink-300">{formatCurrency(d.amount_sats)}</span>
+                    {d.dispute_reason && (
+                      <p className="text-sm text-ink-300 mb-4">Reason: {d.dispute_reason}</p>
+                    )}
+
+                    {milestones.length > 0 && (
+                      <div className="mb-4 space-y-2">
+                        {milestones.map((m) => {
+                          const needsResolution =
+                            m.status === "disputed" || m.status === "rejected";
+                          return (
+                            <div
+                              key={m.id}
+                              className="rounded-lg border border-vault-border bg-vault-raised/40 p-3"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <span className="text-sm font-medium text-ink-100">
+                                    M{m.order}: {m.title}
+                                  </span>
+                                  <span className="ml-2 text-xs font-mono text-ink-400">
+                                    {formatCurrency(m.amount_sats)}
+                                  </span>
+                                </div>
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${getMilestoneStatusClass(m.status)}`}
+                                >
+                                  {getMilestoneStatusLabel(m.status)}
+                                </span>
+                              </div>
+                              {needsResolution && (
+                                <div className="mt-3 flex flex-wrap gap-2">
+                                  <Button
+                                    size="sm"
+                                    onClick={() =>
+                                      handleResolveMilestone(d.id, m.id, "release")
+                                    }
+                                    disabled={!!actionLoading}
+                                    isLoading={actionLoading === m.id + "release"}
+                                  >
+                                    Release M{m.order} to freelancer
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="danger"
+                                    onClick={() =>
+                                      handleResolveMilestone(d.id, m.id, "refund")
+                                    }
+                                    disabled={!!actionLoading}
+                                    isLoading={actionLoading === m.id + "refund"}
+                                  >
+                                    Refund M{m.order} to client
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-3">
+                      {disputedMilestones.length === 0 && (
+                        <>
+                          <Button
+                            onClick={() => handleResolve(d.id, "release")}
+                            disabled={!!actionLoading}
+                            isLoading={actionLoading === d.id + "release"}
+                          >
+                            Release to freelancer
+                          </Button>
+                          <Button
+                            variant="danger"
+                            onClick={() => handleResolve(d.id, "refund")}
+                            disabled={!!actionLoading}
+                            isLoading={actionLoading === d.id + "refund"}
+                          >
+                            Refund to client
+                          </Button>
+                        </>
+                      )}
+                      <Link href={`/operator/deals/${d.id}/reconcile`}>
+                        <Button variant="ghost" size="sm">Reconcile payout</Button>
+                      </Link>
+                    </div>
                   </div>
-                  {d.dispute_reason && (
-                    <p className="text-sm text-ink-300 mb-4">Reason: {d.dispute_reason}</p>
-                  )}
-                  <div className="flex gap-3">
-                    <Button
-                      onClick={() => handleResolve(d.id, "release")}
-                      disabled={actionLoading === d.id + "release"}
-                      isLoading={actionLoading === d.id + "release"}
-                    >
-                      Release to freelancer
-                    </Button>
-                    <Button
-                      variant="danger"
-                      onClick={() => handleResolve(d.id, "refund")}
-                      disabled={actionLoading === d.id + "refund"}
-                      isLoading={actionLoading === d.id + "refund"}
-                    >
-                      Refund to client
-                    </Button>
-                    <Link href={`/operator/deals/${d.id}/reconcile`}>
-                      <Button variant="ghost" size="sm">Reconcile payout</Button>
-                    </Link>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
