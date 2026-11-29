@@ -240,10 +240,18 @@ export default function DealDetailPage() {
       setActionError("Payee invoice must be a valid Lightning invoice");
       return;
     }
+    const targetMilestone =
+      openWorkMilestone ??
+      milestones.find((milestone) =>
+        !["released", "refunded", "exited"].includes(milestone.status),
+      );
     await handleAction("update payee invoice", async () => {
       const res = await api.updatePayeeInvoice(
         dealId,
-        { payee_invoice: invoice },
+        {
+          payee_invoice: invoice,
+          ...(targetMilestone ? { milestone_id: targetMilestone.id } : {}),
+        },
         tokens!.access_token,
       );
       setDeal(res.deal);
@@ -253,9 +261,11 @@ export default function DealDetailPage() {
   }
 
   async function handleGeneratePayeeInvoice() {
-    const openMilestone = milestones.find((milestone) =>
-      !["released", "refunded", "exited"].includes(milestone.status),
-    );
+    const openMilestone =
+      openWorkMilestone ??
+      milestones.find((milestone) =>
+        !["released", "refunded", "exited"].includes(milestone.status),
+      );
     const amountSats = openMilestone?.amount_sats || deal?.amount_sats || 0;
     if (!payeeWalletURL.trim() || !payeeWalletKey.trim()) {
       setPayeeWalletError("Enter your LNbits wallet URL and invoice key");
@@ -282,7 +292,11 @@ export default function DealDetailPage() {
           wallet_url: payeeWalletURL.trim(),
           wallet_key: payeeWalletKey.trim(),
           amount_sats: amountSats,
-          memo: deal ? `Ganji payout: ${deal.title}` : "Ganji payout",
+          memo: deal
+            ? openMilestone
+              ? `Ganji payout — M${openMilestone.order}: ${openMilestone.title}`
+              : `Ganji payout: ${deal.title}`
+            : "Ganji payout",
           ...(expirySeconds ? { expiry_seconds: expirySeconds } : {}),
         },
         tokens!.access_token,
@@ -439,7 +453,12 @@ export default function DealDetailPage() {
   const canAttachArtifact =
     isFreelancer &&
     (milestones.length === 0 ? deal.status === "locked" : !!openWorkMilestone);
-  const canSubmit = canAttachArtifact && activeArtifacts.length > 0;
+  const openMilestoneNeedsPayoutInvoice =
+    !!openWorkMilestone && !openWorkMilestone.payout_invoice_set;
+  const canSubmit =
+    canAttachArtifact &&
+    activeArtifacts.length > 0 &&
+    !openMilestoneNeedsPayoutInvoice;
   const hasSubmittedMilestone = milestones.some((milestone) =>
     ["work_submitted", "completed"].includes(milestone.status),
   );
@@ -790,7 +809,12 @@ export default function DealDetailPage() {
                     Actions
                   </h2>
                   <div className="flex flex-wrap gap-3">
-                    {canAttachArtifact && !canSubmit && (
+                    {canAttachArtifact && openMilestoneNeedsPayoutInvoice && (
+                      <span className="flex items-center px-3 py-2 text-sm text-yellow-400">
+                        Set or generate a payout invoice for M{openWorkMilestone?.order} before submitting work.
+                      </span>
+                    )}
+                    {canAttachArtifact && !openMilestoneNeedsPayoutInvoice && !canSubmit && (
                       <span className="flex items-center px-3 py-2 text-sm text-ink-500">
                         Submit Work unlocks after a deliverable is attached for {openWorkMilestone?.title ?? "this deal"}.
                       </span>
@@ -825,7 +849,9 @@ export default function DealDetailPage() {
                         }}
                         disabled={!!actionLoading}
                       >
-                        Update Payee Invoice
+                        {openMilestoneNeedsPayoutInvoice
+                          ? `Set M${openWorkMilestone?.order} Payout Invoice`
+                          : "Update Payee Invoice"}
                       </Button>
                     )}
                     {(deal.status === "awaiting_payment" ||

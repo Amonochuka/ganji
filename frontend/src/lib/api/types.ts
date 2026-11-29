@@ -153,6 +153,7 @@ export type DisputeDealResponse = {
 
 export type UpdatePayeeInvoiceRequest = {
   payee_invoice: string;
+  milestone_id?: string;
 };
 
 export type UpdatePayeeInvoiceResponse = {
@@ -179,6 +180,7 @@ export type MilestoneView = {
   work_due_at?: string | null;
   due_at?: string | null;
   created_at: string;
+  payout_invoice_set?: boolean;
   payout_reset_available?: boolean;
 };
 

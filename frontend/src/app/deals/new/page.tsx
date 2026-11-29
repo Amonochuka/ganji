@@ -121,53 +121,53 @@ export default function CreateDealPage() {
       return;
     }
 
-    const targets = milestoneMode
-      ? milestones.map((m, i) => ({
-          amount: /^\d+$/.test(m.amount_sats.trim()) ? parseInt(m.amount_sats, 10) : 0,
-          dueDate: m.work_due_date,
-          memo: `${title.trim() || "Ganji payout"} — M${i + 1}: ${m.title.trim() || `Milestone ${i + 1}`}`,
-          label: `M${i + 1}`,
-        }))
-      : [{
+    const target = milestoneMode
+      ? {
+          amount: /^\d+$/.test(milestones[0].amount_sats.trim()) ? parseInt(milestones[0].amount_sats, 10) : 0,
+          dueDate: milestones[0].work_due_date,
+          memo: `${title.trim() || "Ganji payout"} — M1: ${milestones[0].title.trim() || "Milestone 1"}`,
+          label: "M1",
+        }
+      : {
           amount: /^\d+$/.test(amountSats.trim()) ? parseInt(amountSats, 10) : 0,
           dueDate: dateInputOffset(7),
           memo: title.trim() || "Ganji payout",
           label: "the deal",
-        }];
+        };
 
-    for (const target of targets) {
-      if (target.amount <= 0) {
-        setError(`Enter a positive amount for ${target.label} before generating an invoice`);
-        return;
-      }
-      if (invoiceExpirySeconds(target.dueDate) <= 0) {
-        setError(`The due date for ${target.label} must be in the future before generating an invoice`);
-        return;
-      }
+    if (target.amount <= 0) {
+      setError(`Enter a positive amount for ${target.label} before generating an invoice`);
+      return;
+    }
+    if (invoiceExpirySeconds(target.dueDate) <= 0) {
+      setError(`The due date for ${target.label} must be in the future before generating an invoice`);
+      return;
     }
 
     setIsGeneratingInvoice(true);
     try {
-      const invoices: string[] = [];
-      for (const target of targets) {
-        const res = await api.generateInvoice(
-          {
-            wallet_url: walletURL.trim(),
-            wallet_key: walletKey.trim(),
-            amount_sats: target.amount,
-            memo: target.memo,
-            expiry_seconds: invoiceExpirySeconds(target.dueDate),
-          },
-          tokens!.access_token
-        );
-        invoices.push(res.invoice.bolt11);
-      }
+      const res = await api.generateInvoice(
+        {
+          wallet_url: walletURL.trim(),
+          wallet_key: walletKey.trim(),
+          amount_sats: target.amount,
+          memo: target.memo,
+          expiry_seconds: invoiceExpirySeconds(target.dueDate),
+        },
+        tokens!.access_token
+      );
       if (milestoneMode) {
-        setMilestones((prev) => prev.map((m, i) => ({ ...m, payee_invoice: invoices[i] })));
+        setMilestones((prev) =>
+          prev.map((m, i) => (i === 0 ? { ...m, payee_invoice: res.invoice.bolt11 } : { ...m, payee_invoice: undefined }))
+        );
       }
-      setPayeeInvoice(invoices[0]);
+      setPayeeInvoice(res.invoice.bolt11);
       closeWalletDialog();
-      setInvoiceNotice(milestoneMode ? `Generated payout invoices for all ${invoices.length} milestones.` : "Payout invoice generated and filled in below.");
+      setInvoiceNotice(
+        milestoneMode
+          ? "Generated M1 payout invoice. Later milestones generate their own payout invoices independently when funded."
+          : "Payout invoice generated and filled in below."
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to generate invoice. Try again.");
     } finally {
@@ -193,7 +193,7 @@ export default function CreateDealPage() {
         title: m.title.trim() || `Milestone ${idx + 1}`,
         amount_sats: /^\d+$/.test(m.amount_sats.trim()) ? parseInt(m.amount_sats, 10) : 0,
         delivery_days: days,
-        payee_invoice: (m.payee_invoice || payeeInvoice).trim(),
+        payee_invoice: idx === 0 ? (m.payee_invoice || payeeInvoice).trim() : (m.payee_invoice || "").trim(),
         work_start_at: `${m.work_start_date}T00:00:00.000Z`,
         work_due_at: `${m.work_due_date}T23:59:59.000Z`,
       };
@@ -202,12 +202,13 @@ export default function CreateDealPage() {
     if (parsed.some((m) => !m.title || m.amount_sats <= 0)) return setError("Each milestone needs a title and positive sats amount");
     if (parsed.some((m) => m.delivery_days < 1 || m.delivery_days > 3650)) return setError("Each milestone needs a start date and a later due date within 3650 days");
     if (draftMilestones.some((m) => invoiceExpirySeconds(m.work_due_date) <= 0)) return setError("Every milestone due date must be in the future");
-    const sameAmount = parsed.every((m) => m.amount_sats === parsed[0].amount_sats);
-    if (!sameAmount && parsed.some((m) => !m.payee_invoice)) return setError("Each milestone needs its own payout invoice. Use Generate payout invoices for all milestones.");
 
     const amount = parsed.reduce((sum, m) => sum + m.amount_sats, 0);
     const effectivePayeeInvoice = parsed[0].payee_invoice || payeeInvoice.trim();
-    const msPayload = parsed.map((m) => ({ ...m, payee_invoice: m.payee_invoice || effectivePayeeInvoice }));
+    const msPayload = parsed.map((m, idx) => ({
+      ...m,
+      payee_invoice: idx === 0 ? effectivePayeeInvoice : (m.payee_invoice || undefined),
+    }));
 
     setIsSubmitting(true);
     try {
@@ -316,16 +317,16 @@ export default function CreateDealPage() {
               <Input label="Client Email" type="email" name="client_email" autoComplete="email" required value={clientEmail} onChange={(e) => setClientEmail(e.target.value)} placeholder="client@company.com" />
 
               <div>
-                <label className="block text-sm font-medium text-ink-300 mb-1.5">{milestoneMode ? "Your Payee Invoice (Lightning, M1 / fallback)" : "Your Payee Invoice (Lightning)"}</label>
+                <label className="block text-sm font-medium text-ink-300 mb-1.5">{milestoneMode ? "Your Payee Invoice (Lightning, M1)" : "Your Payee Invoice (Lightning)"}</label>
                 <textarea name="payee_invoice" required value={payeeInvoice} onChange={(e) => setPayeeInvoice(e.target.value)} placeholder="lnbc500000u1p3... (your Lightning invoice for receiving payment)" rows={3} className="w-full rounded-lg border border-vault-border bg-vault-raised px-4 py-2.5 text-sm text-ink-100 placeholder-ink-500 focus:border-gold-500 focus:outline-none focus:ring-2 focus:ring-gold-500/30 font-mono text-xs resize-none" />
-                <p className="mt-1.5 text-xs text-ink-500">{milestoneMode ? "A pasted invoice is only valid when every milestone has the same amount. Otherwise, generate one exact-amount invoice per milestone below." : "Generate a receive invoice from your Lightning wallet (Zap, Phoenix, Breez, etc.)"}</p>
+                <p className="mt-1.5 text-xs text-ink-500">{milestoneMode ? "Payout invoice for Milestone 1 only. Later milestones generate their own payout invoices independently once funded." : "Generate a receive invoice from your Lightning wallet (Zap, Phoenix, Breez, etc.)"}</p>
               </div>
 
               <div className="rounded-lg border border-vault-border p-4 space-y-3">
                 <p className="text-sm font-medium text-ink-200">Generate payout invoice with LNbits</p>
-                <p className="text-xs text-ink-500">Link your wallet when you are ready; Ganji creates one exact-amount invoice {milestoneMode ? "for every milestone" : "for the deal"} and fills the fields below.</p>
+                <p className="text-xs text-ink-500">Link your wallet when you are ready; Ganji creates one exact-amount invoice {milestoneMode ? "for M1" : "for the deal"} and fills the field below.</p>
                 <Button type="button" variant="outline" size="sm" onClick={openWalletDialog} disabled={isSubmitting}>
-                  {milestoneMode ? "Generate payout invoices" : "Generate payout invoice"}
+                  {milestoneMode ? "Generate M1 payout invoice" : "Generate payout invoice"}
                 </Button>
                 {invoiceNotice && <p className="text-xs text-green-400">{invoiceNotice}</p>}
               </div>
