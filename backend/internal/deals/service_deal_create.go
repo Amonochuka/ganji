@@ -82,21 +82,17 @@ func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, mile
 	}
 	deal.AmountSats = total
 
-	sameAmount := true
-	for i := 1; i < len(milestones); i++ {
-		if milestones[i].AmountSats != milestones[0].AmountSats {
-			sameAmount = false
-			break
-		}
-	}
 	payeeInvoices := make([]string, len(milestones))
 	for i := range milestones {
 		invoice := milestones[i].PayeeInvoice
-		if invoice == "" {
-			if !sameAmount {
-				return fmt.Errorf("%w: each milestone needs its own payee invoice", ErrInvalidInput)
-			}
+		if i == 0 && invoice == "" {
 			invoice = deal.PayeeInvoice
+		}
+		if invoice == "" {
+			// Only M1 needs a payout invoice at creation; later milestones set
+			// their own payout invoice when funded so no premature pending
+			// invoices are created in the freelancer's wallet.
+			continue
 		}
 		if err := s.validatePayeeInvoiceAmount(ctx, invoice, milestones[i].AmountSats); err != nil {
 			return err

@@ -246,12 +246,12 @@ func TestCreateDealWithMilestonesFundsM1Only(t *testing.T) {
 	}
 }
 
-func TestCreateDealWithMilestonesRequiresPerMilestoneInvoicesWhenAmountsDiffer(t *testing.T) {
+func TestCreateDealWithMilestonesRequiresOnlyM1PayeeInvoiceUpfront(t *testing.T) {
 	repo := newFakeDealRepo()
 	ln := newMilestoneLN(t)
 	service, _ := newMilestoneService(t, repo, ln)
 
-	deal := &Deal{
+	badDeal := &Deal{
 		FreelancerID:   "freelancer-1",
 		ClientEmail:    "client@example.com",
 		Title:          "Build a site",
@@ -260,12 +260,64 @@ func TestCreateDealWithMilestonesRequiresPerMilestoneInvoicesWhenAmountsDiffer(t
 	}
 	ms := []MilestoneInput{{Title: "Design", AmountSats: 2000}, {Title: "Build", AmountSats: 3000}}
 
-	err := service.CreateDealWithMilestones(context.Background(), deal, ms)
-	if !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "each milestone needs its own payee invoice") {
-		t.Fatalf("expected per-milestone invoice requirement, got %v", err)
+	err := service.CreateDealWithMilestones(context.Background(), badDeal, ms)
+	if !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "does not match expected 2000 sats") {
+		t.Fatalf("expected M1 amount mismatch error, got %v", err)
 	}
 	if atomic.LoadInt32(&ln.createHoldCount) != 0 {
 		t.Fatalf("expected no hold invoice before invoice validation, got %d", atomic.LoadInt32(&ln.createHoldCount))
+	}
+
+	deal := &Deal{
+		FreelancerID:   "freelancer-1",
+		ClientEmail:    "client@example.com",
+		Title:          "Build a site",
+		SourcePlatform: "telegram",
+		PayeeInvoice:   "lnbc2000payee",
+	}
+	if err := service.CreateDealWithMilestones(context.Background(), deal, ms); err != nil {
+		t.Fatalf("expected deal creation with M1-only payee invoice to succeed, got %v", err)
+	}
+	mls, err := repo.GetMilestonesByDeal(context.Background(), deal.ID)
+	if err != nil || len(mls) != 2 {
+		t.Fatalf("expected 2 milestones, got %d err=%v", len(mls), err)
+	}
+	if mls[0].PayeeInvoice != "lnbc2000payee" {
+		t.Fatalf("expected M1 payee invoice set, got %q", mls[0].PayeeInvoice)
+	}
+	if mls[1].PayeeInvoice != "" {
+		t.Fatalf("expected M2 payee invoice empty at deal creation, got %q", mls[1].PayeeInvoice)
+	}
+}
+
+func TestLaterMilestoneRequiresOwnPayeeInvoiceBeforeSubmitAndRelease(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m1 := escrowMilestone(deal.ID, "ms-1", 1, MilestoneReleased)
+	m2 := escrowMilestone(deal.ID, "ms-2", 2, MilestoneInProgress)
+	m2.AmountSats = 1000
+	m2.PayeeInvoice = ""
+	repo.milestones[m1.ID] = m1
+	repo.milestones[m2.ID] = m2
+	m2ID := m2.ID
+	repo.artifacts[deal.ID] = []Artifact{{ID: "art-2", DealID: deal.ID, MilestoneID: &m2ID, Kind: ArtifactSourceCode}}
+
+	if _, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, m2.ID); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected missing M2 payout invoice error on submit, got %v", err)
+	}
+	if _, err := service.UpdateMilestonePayeeInvoice(context.Background(), "freelancer-1", deal.ID, m2.ID, "lnbc1000payee"); err != nil {
+		t.Fatalf("UpdateMilestonePayeeInvoice: %v", err)
+	}
+	if repo.milestones[m2.ID].PayeeInvoice != "lnbc1000payee" {
+		t.Fatalf("expected M2 payee invoice updated, got %q", repo.milestones[m2.ID].PayeeInvoice)
+	}
+	if _, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, m2.ID); err != nil {
+		t.Fatalf("expected M2 submit to succeed after setting payout invoice, got %v", err)
 	}
 }
 

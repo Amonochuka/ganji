@@ -116,6 +116,13 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 		if m.Preimage == "" || m.CheckingID == "" {
 			return nil, fmt.Errorf("%w: milestone has no escrow invoice (fund it first)", ErrInvalidInput)
 		}
+		payee := m.PayeeInvoice
+		if payee == "" && m.Order <= 1 {
+			payee = deal.PayeeInvoice
+		}
+		if payee == "" {
+			return nil, fmt.Errorf("%w: milestone %d has no payee invoice", ErrInvalidInput, m.Order)
+		}
 		if err := repo.MarkMilestonePayoutAttempted(ctx, m.ID); err != nil {
 			return nil, fmt.Errorf("recording milestone payout attempt %s: %w", m.ID, err)
 		}
@@ -131,7 +138,7 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 			return nil, err
 		}
 		payee := m.PayeeInvoice
-		if payee == "" {
+		if payee == "" && m.Order <= 1 {
 			payee = deal.PayeeInvoice
 		}
 		if err := s.validatePayeeInvoiceAmount(ctx, payee, m.AmountSats); err != nil {

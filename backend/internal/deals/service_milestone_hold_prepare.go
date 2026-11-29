@@ -16,7 +16,7 @@ func (s *Service) prepareMilestoneHold(ctx context.Context, deal *Deal, m *Miles
 		m.AmountSats = deal.AmountSats // fallback (legacy/single)
 	}
 	payee := m.PayeeInvoice
-	if payee == "" {
+	if payee == "" && m.Order <= 1 {
 		payee = deal.PayeeInvoice
 	}
 	preimage := make([]byte, 32)

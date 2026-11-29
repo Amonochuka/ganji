@@ -107,6 +107,13 @@ func (s *Service) SubmitMilestoneWork(ctx context.Context, userID, dealID, miles
 			}
 			return nil, fmt.Errorf("%w: no active milestone to submit", ErrInvalidTransition)
 		}
+		payee := ms[idx].PayeeInvoice
+		if payee == "" && ms[idx].Order <= 1 {
+			payee = deal.PayeeInvoice
+		}
+		if payee == "" {
+			return nil, fmt.Errorf("%w: set or generate a payout invoice for milestone %d before submitting work", ErrInvalidInput, ms[idx].Order)
+		}
 		// Milestone-mode submit requires fresh evidence for the target
 		// milestone. Artifacts from earlier milestones stay on the deal for
 		// the client/CV record but cannot satisfy another milestone's submit.
