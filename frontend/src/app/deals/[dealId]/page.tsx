@@ -485,10 +485,16 @@ export default function DealDetailPage() {
   const canRotateLink = isFreelancer;
   const canUpdatePayeeInvoice =
     isFreelancer && deal.status !== "released" && deal.status !== "refunded";
-  const currentPayeeInvoice =
+  const targetPayeeMilestone =
+    openWorkMilestone ??
     milestones.find((milestone) =>
       !["released", "refunded", "exited"].includes(milestone.status),
-    )?.payee_invoice || deal.payee_invoice || "";
+    );
+  const currentPayeeInvoice =
+    targetPayeeMilestone?.payee_invoice ||
+    (!targetPayeeMilestone || targetPayeeMilestone.order <= 1
+      ? deal.payee_invoice || ""
+      : "");
   const clientCanApprove =
     milestones.length === 0
       ? ["work_submitted", "reviewing", "disputed"].includes(deal.status)
