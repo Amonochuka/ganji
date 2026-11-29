@@ -288,6 +288,18 @@ func (f *fakeDealRepo) UpdateDisputeIfCurrent(ctx context.Context, dealID string
 	return true, nil
 }
 
+func (f *fakeDealRepo) UpdateDealDisputeReason(ctx context.Context, dealID, reason string) error {
+	deal, ok := f.deals[dealID]
+	if !ok {
+		return ErrDealNotFound
+	}
+	deal.DisputeReason = reason
+	if !deal.DisputedAt.Valid {
+		deal.DisputedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
+	}
+	return nil
+}
+
 func (f *fakeDealRepo) UpdateDisputeResolution(ctx context.Context, dealID string, status Status, resolvedBy string) error {
 	deal, ok := f.deals[dealID]
 	if !ok {

@@ -212,14 +212,7 @@ func (h *Handler) PublicRejectMilestone(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 	deal, err := h.service.PublicRejectMilestone(c.Request.Context(), shareToken, milestoneID, req.Reason)
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrInvalidTransition):
-			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrDealNotFound), errors.Is(err, ErrMilestoneNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
-		}
+		respondPublicDealError(c, err, "public reject milestone")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "milestone rejected", "deal": deal})
@@ -232,14 +225,7 @@ func (h *Handler) PublicExitDeal(c *gin.Context) {
 	}
 	deal, err := h.service.PublicExitDeal(c.Request.Context(), shareToken)
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrInvalidTransition):
-			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrDealNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
-		}
+		respondPublicDealError(c, err, "public exit deal")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "deal exited", "deal": deal})

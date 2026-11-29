@@ -1007,6 +1007,70 @@ func TestPublicRejectMovesToDisputedWithoutRefund(t *testing.T) {
 	}
 }
 
+func TestPublicRejectMilestoneBlockedWhenPayoutAttemptedOrInFlight(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		payoutCheckingID string
+	}{
+		{name: "payout attempted", payoutCheckingID: ""},
+		{name: "payout checking recorded", payoutCheckingID: "out-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newFakeDealRepo()
+			ln := newMilestoneLN(t)
+			service, _ := newMilestoneService(t, repo, ln)
+			deal := milestoneTestDeal(repo, "deal-1")
+			deal.ShareToken = "good-token"
+			m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+			m.PayoutAttemptedAt = sql.NullTime{Time: time.Now(), Valid: true}
+			m.PayoutCheckingID = tc.payoutCheckingID
+			repo.milestones["ms-1"] = m
+
+			_, err := service.PublicRejectMilestone(context.Background(), "good-token", "ms-1", "too late")
+			if !errors.Is(err, ErrInvalidTransition) {
+				t.Fatalf("expected ErrInvalidTransition, got %v", err)
+			}
+			if got := repo.milestones["ms-1"].Status; got != MilestoneWorkSubmitted {
+				t.Fatalf("milestone status must stay work_submitted, got %s", got)
+			}
+		})
+	}
+}
+
+func TestPublicRejectMilestoneSyncsDriftedDealStatusAndReason(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.ShareToken = "good-token"
+	// Simulate drifted deal status (e.g. out-of-order funding or concurrent update)
+	deal.Status = StatusAwaitingPayment
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	repo.milestones["ms-1"] = escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+
+	// Force UpdateDisputeIfCurrent to reject if it were still called with stale deal.Status.
+	repo.raceMoveTo = StatusLocked
+
+	pub, err := service.PublicRejectMilestone(context.Background(), "good-token", "ms-1", "missing tests")
+	if err != nil {
+		t.Fatalf("PublicRejectMilestone: %v", err)
+	}
+	if pub.Status != StatusDisputed {
+		t.Fatalf("expected public status disputed, got %s", pub.Status)
+	}
+	if repo.deals[deal.ID].Status != StatusDisputed {
+		t.Fatalf("expected deal row status synced to disputed, got %s", repo.deals[deal.ID].Status)
+	}
+	if repo.deals[deal.ID].DisputeReason != "missing tests" {
+		t.Fatalf("expected dispute_reason recorded, got %q", repo.deals[deal.ID].DisputeReason)
+	}
+	if !repo.deals[deal.ID].DisputedAt.Valid {
+		t.Fatal("expected disputed_at set")
+	}
+}
+
 func TestPublicAcceptNextDisputedBlocked(t *testing.T) {
 	repo := newFakeDealRepo()
 	ln := newMilestoneLN(t)

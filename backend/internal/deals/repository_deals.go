@@ -401,6 +401,31 @@ func (r *Repository) UpdateDisputeIfCurrent(ctx context.Context, dealID string, 
 	return rowsAffected == 1, nil
 }
 
+// UpdateDealDisputeReason records the written dispute/rejection reason and
+// stamps disputed_at (preserving any earlier disputed_at) without requiring a
+// fixed prior deal status, for milestone reject/exit flows that derive deal
+// status via UpdateDealStatusFromMilestones.
+func (r *Repository) UpdateDealDisputeReason(ctx context.Context, dealID, reason string) error {
+	query := `
+		UPDATE deals
+		SET dispute_reason = $1,
+			disputed_at = COALESCE(disputed_at, NOW())
+		WHERE id = $2;
+	`
+	result, err := r.q.ExecContext(ctx, query, reason, dealID)
+	if err != nil {
+		return fmt.Errorf("repository: update deal dispute reason: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("repository: update deal dispute reason: %w", err)
+	}
+	if rowsAffected == 0 {
+		return ErrDealNotFound
+	}
+	return nil
+}
+
 // ListDisputed returns every deal frozen in the disputed state, oldest
 // dispute first — the arbitration queue an operator works through.
 func (r *Repository) ListDisputed(ctx context.Context) ([]Deal, error) {

@@ -21,6 +21,7 @@ type DealRepository interface {
 	// transition, which is essential for one-time side effects such as email.
 	UpdateStatusIfCurrent(ctx context.Context, dealID string, expected, status Status) (bool, error)
 	UpdateDisputeIfCurrent(ctx context.Context, dealID string, expected Status, reason string) (bool, error)
+	UpdateDealDisputeReason(ctx context.Context, dealID, reason string) error
 	UpdateDisputeResolution(ctx context.Context, dealID string, status Status, resolvedBy string) error
 	GetDealForUpdate(ctx context.Context, dealID string) (*Deal, error)
 	UpdatePayeeInvoice(ctx context.Context, dealID, payeeInvoice string) error
