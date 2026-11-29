@@ -44,10 +44,37 @@ func (s *Service) DisputeDeal(ctx context.Context, email, dealID, reason string)
 		return nil, fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, deal.Status, StatusDisputed)
 	}
 
+	tx, err := s.repo.BeginTx(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+	repo := s.repo.WithTx(tx)
+
+	milestones, err := repo.GetMilestonesByDeal(ctx, dealID)
+	if err != nil {
+		return nil, fmt.Errorf("loading milestones for dispute %s: %w", dealID, err)
+	}
+
+	var toDispute []string
+	for i := range milestones {
+		locked, err := repo.GetMilestoneForUpdate(ctx, milestones[i].ID)
+		if err != nil {
+			return nil, fmt.Errorf("locking milestone %s for dispute: %w", milestones[i].ID, err)
+		}
+		if !CanMilestoneTransition(locked.Status, MilestoneDisputed) {
+			continue
+		}
+		if locked.PayoutCheckingID != "" || locked.PayoutAttemptedAt.Valid {
+			return nil, fmt.Errorf("%w: milestone %d payout is already attempted or in progress; clear or reconcile payout first", ErrInvalidTransition, locked.Order)
+		}
+		toDispute = append(toDispute, locked.ID)
+	}
+
 	// Guard the write against the still-valid status we just read. Without the
 	// guard, a dispute racing an approve that already released the deal could
 	// flip a released (money-moved) deal back to disputed.
-	transitioned, err := s.repo.UpdateDisputeIfCurrent(ctx, dealID, deal.Status, reason)
+	transitioned, err := repo.UpdateDisputeIfCurrent(ctx, dealID, deal.Status, reason)
 	if err != nil {
 		return nil, fmt.Errorf("raising dispute for deal %s: %w", dealID, err)
 	}
@@ -55,9 +82,21 @@ func (s *Service) DisputeDeal(ctx context.Context, email, dealID, reason string)
 		return nil, fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, deal.Status, StatusDisputed)
 	}
 
+	now := time.Now().UTC()
+	for _, milestoneID := range toDispute {
+		if err := repo.UpdateMilestoneStatus(ctx, milestoneID, MilestoneDisputed, &now); err != nil {
+			return nil, fmt.Errorf("marking milestone %s disputed: %w", milestoneID, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit transaction: %w", err)
+	}
+
 	deal.Status = StatusDisputed
 	deal.DisputeReason = reason
-	deal.DisputedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
+	deal.DisputedAt = sql.NullTime{Time: now, Valid: true}
+
 	s.notifyDisputed(deal)
 	return deal, nil
 }

@@ -1354,3 +1354,70 @@ func TestValidMilestoneTransitionsTable(t *testing.T) {
 		}
 	}
 }
+
+func TestDisputeDealInMilestoneModeSetsActiveMilestoneDisputed(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.Status = StatusWorkSubmitted
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	repo.milestones["ms-1"] = escrowMilestone(deal.ID, "ms-1", 1, MilestoneReleased)
+	repo.milestones["ms-2"] = escrowMilestone(deal.ID, "ms-2", 2, MilestoneWorkSubmitted)
+	m3 := escrowMilestone(deal.ID, "ms-3", 3, MilestonePending)
+	m3.PreimageHash = ""
+	m3.Preimage = ""
+	m3.Invoice = ""
+	m3.CheckingID = ""
+	repo.milestones["ms-3"] = m3
+
+	updated, err := service.DisputeDeal(context.Background(), "client@example.com", deal.ID, "milestone 2 incomplete")
+	if err != nil {
+		t.Fatalf("DisputeDeal: %v", err)
+	}
+	if updated.Status != StatusDisputed {
+		t.Fatalf("expected deal status disputed, got %s", updated.Status)
+	}
+	if got := repo.milestones["ms-1"].Status; got != MilestoneReleased {
+		t.Fatalf("released milestone ms-1 must stay released, got %s", got)
+	}
+	if got := repo.milestones["ms-2"].Status; got != MilestoneDisputed {
+		t.Fatalf("active funded milestone ms-2 must be disputed, got %s", got)
+	}
+	if got := repo.milestones["ms-3"].Status; got != MilestonePending {
+		t.Fatalf("unfunded milestone ms-3 must remain pending, got %s", got)
+	}
+
+	// Operator should now be able to resolve ms-2 directly via ResolveMilestone.
+	ln.holdStatusByID["chk-hold-ms-2"] = "CANCELLED"
+	ln.cancelErr = errors.New("already cancelled")
+	resolved, err := service.ResolveMilestone(context.Background(), "op@example.com", deal.ID, "ms-2", DisputeResolutionRefund)
+	if err != nil {
+		t.Fatalf("ResolveMilestone refund after DisputeDeal failed: %v", err)
+	}
+	if resolved.Status != MilestoneRefunded {
+		t.Fatalf("expected ms-2 refunded, got %s", resolved.Status)
+	}
+}
+
+func TestDisputeDealBlockedWhenMilestonePayoutInProgress(t *testing.T) {
+	repo := newFakeDealRepo()
+	service := newTestService(repo)
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.Status = StatusWorkSubmitted
+	for _, m := range repo.milestones {
+		if m.DealID == deal.ID {
+			m.PayoutAttemptedAt = sql.NullTime{Time: time.Now(), Valid: true}
+		}
+	}
+
+	_, err := service.DisputeDeal(context.Background(), "client@example.com", deal.ID, "too late")
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition when payout already attempted, got %v", err)
+	}
+	if repo.deals[deal.ID].Status != StatusWorkSubmitted {
+		t.Fatalf("deal status must remain work_submitted, got %s", repo.deals[deal.ID].Status)
+	}
+}
