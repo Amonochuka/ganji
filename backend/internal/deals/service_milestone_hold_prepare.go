@@ -85,11 +85,13 @@ func (s *Service) refreshMilestonePayment(ctx context.Context, m *Milestone) err
 		return nil
 	}
 
-	if err := s.repo.UpdateMilestoneStatus(ctx, m.ID, MilestoneFunded, nil); err != nil {
+	transitioned, err := s.repo.UpdateMilestoneStatusIfCurrent(ctx, m.ID, MilestoneAwaitingPayment, MilestoneInProgress)
+	if err != nil {
 		return err
 	}
-	if err := s.repo.UpdateMilestoneStatus(ctx, m.ID, MilestoneInProgress, nil); err != nil {
-		return err
+	if !transitioned {
+		// Milestone status was updated concurrently (e.g. disputed, exited), do not overwrite.
+		return nil
 	}
 	m.Status = MilestoneInProgress
 	_, _ = s.repo.UpdateDealStatusFromMilestones(ctx, m.DealID)

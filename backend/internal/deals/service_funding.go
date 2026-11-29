@@ -11,6 +11,19 @@ import (
 	"github.com/Amonochuka/ganji-backend/internal/lnbits"
 )
 
+func isMilestoneTerminal(s MilestoneStatus) bool {
+	return s == MilestoneReleased || s == MilestoneRefunded || s == MilestoneExited
+}
+
+func ensurePriorMilestonesTerminal(ms []Milestone, targetOrder int) error {
+	for i := range ms {
+		if ms[i].Order < targetOrder && !isMilestoneTerminal(ms[i].Status) {
+			return fmt.Errorf("%w: milestone %d must be completed before milestone %d can be funded", ErrInvalidTransition, ms[i].Order, targetOrder)
+		}
+	}
+	return nil
+}
+
 // FundDeal funds a deal or milestone hold through a linked client wallet.
 // LNbits paid=true is not proof that funds are locked, so the deal only
 // transitions from awaiting_payment to locked after the escrow node reports an
@@ -36,7 +49,8 @@ func (s *Service) FundDeal(ctx context.Context, shareToken, milestoneID, walletU
 		return nil, err
 	}
 
-	return s.runFundExclusive(ctx, deal.ID, func() (*PublicDeal, error) {
+	flightKey := deal.ID + ":fund:" + milestoneID
+	return s.runFundExclusive(ctx, flightKey, func() (*PublicDeal, error) {
 		ms, err := s.repo.GetMilestonesByDeal(ctx, deal.ID)
 		if err != nil {
 			return nil, err
@@ -50,11 +64,17 @@ func (s *Service) FundDeal(ctx context.Context, shareToken, milestoneID, walletU
 			if err != nil {
 				return nil, err
 			}
+			if err := ensurePriorMilestonesTerminal(ms, m.Order); err != nil {
+				return nil, err
+			}
 			return s.fundMilestoneHold(ctx, deal, shareToken, m, endpoint, key)
 		}
 
 		for i := range ms {
 			if ms[i].Status == MilestoneAwaitingPayment || ms[i].Status == MilestonePending {
+				if err := ensurePriorMilestonesTerminal(ms, ms[i].Order); err != nil {
+					return nil, err
+				}
 				return s.fundMilestoneHold(ctx, deal, shareToken, &ms[i], endpoint, key)
 			}
 		}
@@ -102,11 +122,27 @@ func (s *Service) fundMilestoneHold(ctx context.Context, deal *Deal, shareToken 
 	if !accepted {
 		return nil, fmt.Errorf("%w: escrow node did not accept the milestone hold", ErrInvalidTransition)
 	}
-	if err := s.repo.UpdateMilestoneStatus(ctx, m.ID, MilestoneFunded, nil); err != nil {
+	transitioned, err := s.repo.UpdateMilestoneStatusIfCurrent(ctx, m.ID, MilestoneAwaitingPayment, MilestoneInProgress)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.UpdateMilestoneStatus(ctx, m.ID, MilestoneInProgress, nil); err != nil {
-		return nil, err
+	if !transitioned {
+		transitioned, err = s.repo.UpdateMilestoneStatusIfCurrent(ctx, m.ID, MilestoneFunded, MilestoneInProgress)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !transitioned {
+		fresh, ferr := s.repo.GetMilestoneByID(ctx, m.ID)
+		if ferr == nil && (fresh.Status == MilestoneDisputed || fresh.Status == MilestoneRejected || fresh.Status == MilestoneExited || fresh.Status == MilestoneRefunded) {
+			_, _ = s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
+			return s.GetPublicDeal(ctx, shareToken)
+		}
+		if fresh != nil && fresh.Status == MilestoneInProgress {
+			_, _ = s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
+			return s.GetPublicDeal(ctx, shareToken)
+		}
+		return nil, fmt.Errorf("%w: milestone %d is %s", ErrInvalidTransition, m.Order, m.Status)
 	}
 	_, _ = s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID)
 	return s.GetPublicDeal(ctx, shareToken)
@@ -125,13 +161,21 @@ func (s *Service) PrepareMilestoneFunding(ctx context.Context, shareToken, miles
 	if err != nil {
 		return nil, err
 	}
-	return s.runFundExclusive(ctx, deal.ID, func() (*PublicDeal, error) {
+	flightKey := deal.ID + ":prepare:" + milestoneID
+	return s.runFundExclusive(ctx, flightKey, func() (*PublicDeal, error) {
+		ms, err := s.repo.GetMilestonesByDeal(ctx, deal.ID)
+		if err != nil {
+			return nil, err
+		}
 		m, err := s.repo.GetMilestoneByID(ctx, milestoneID)
 		if err != nil {
 			return nil, err
 		}
 		if m.DealID != deal.ID {
 			return nil, ErrMilestoneNotFound
+		}
+		if err := ensurePriorMilestonesTerminal(ms, m.Order); err != nil {
+			return nil, err
 		}
 		if err := s.refreshMilestonePayment(ctx, m); err != nil {
 			return nil, fmt.Errorf("checking escrow hold: %w", err)

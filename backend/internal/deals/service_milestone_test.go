@@ -1264,6 +1264,101 @@ func TestPrepareMilestoneFundingPreparesSoloMilestone(t *testing.T) {
 	}
 }
 
+func TestPrepareMilestoneFundingRejectsOutOfOrder(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.ShareToken = "good-token"
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m1 := escrowMilestone(deal.ID, "ms-1", 1, MilestonePending)
+	m2 := escrowMilestone(deal.ID, "ms-2", 2, MilestonePending)
+	repo.milestones[m1.ID] = m1
+	repo.milestones[m2.ID] = m2
+
+	// Preparing ms-2 while ms-1 is still pending must be rejected.
+	_, err := service.PrepareMilestoneFunding(context.Background(), "good-token", "ms-2")
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition when preparing out of order, got %v", err)
+	}
+
+	// Once ms-1 is terminal (released), preparing ms-2 succeeds.
+	m1.Status = MilestoneReleased
+	pub, err := service.PrepareMilestoneFunding(context.Background(), "good-token", "ms-2")
+	if err != nil {
+		t.Fatalf("unexpected error preparing ms-2 after ms-1 released: %v", err)
+	}
+	if repo.milestones["ms-2"].Status != MilestoneAwaitingPayment {
+		t.Fatalf("expected ms-2 awaiting_payment, got %s", repo.milestones["ms-2"].Status)
+	}
+	if pub.Invoice == "" {
+		t.Fatalf("expected invoice in public deal")
+	}
+}
+
+func TestFundDealRejectsOutOfOrderMilestone(t *testing.T) {
+	allowLocalWalletURLsForTest(t)
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	service.acceptedHolds = &fakeAcceptedHoldChecker{accepted: true}
+	deal := milestoneTestDeal(repo, "deal-1")
+	deal.ShareToken = "good-token"
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m1 := escrowMilestone(deal.ID, "ms-1", 1, MilestonePending)
+	m2 := escrowMilestone(deal.ID, "ms-2", 2, MilestonePending)
+	repo.milestones[m1.ID] = m1
+	repo.milestones[m2.ID] = m2
+
+	wallet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"checking_id":"wallet-chk"}`))
+	}))
+	defer wallet.Close()
+
+	// Funding ms-2 directly while ms-1 is pending must fail.
+	_, err := service.FundDeal(context.Background(), "good-token", "ms-2", wallet.URL, "admin-key")
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition funding out-of-order, got %v", err)
+	}
+
+	// Funding without milestoneID when ms-1 is in_progress must not fund ms-2.
+	m1.Status = MilestoneInProgress
+	_, err = service.FundDeal(context.Background(), "good-token", "", wallet.URL, "admin-key")
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition auto-funding ms-2 when ms-1 in_progress, got %v", err)
+	}
+}
+
+func TestRefreshMilestonePaymentDoesNotOverwriteDispute(t *testing.T) {
+	repo := newFakeDealRepo()
+	ln := newMilestoneLN(t)
+	service, _ := newMilestoneService(t, repo, ln)
+	service.acceptedHolds = &fakeAcceptedHoldChecker{accepted: true}
+	deal := milestoneTestDeal(repo, "deal-1")
+	for k := range repo.milestones {
+		delete(repo.milestones, k)
+	}
+	m1 := escrowMilestone(deal.ID, "ms-1", 1, MilestoneAwaitingPayment)
+	repo.milestones[m1.ID] = m1
+
+	// Simulate concurrent dispute during hold check via fake repo hook.
+	repo.milestoneRaceMoveTo = MilestoneDisputed
+
+	err := service.refreshMilestonePayment(context.Background(), m1)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// The milestone must remain disputed, not overwritten to in_progress.
+	if repo.milestones["ms-1"].Status != MilestoneDisputed {
+		t.Fatalf("expected milestone to stay disputed, got %s", repo.milestones["ms-1"].Status)
+	}
+}
+
 func TestIndependentMilestoneSubmitWork(t *testing.T) {
 	repo := newFakeDealRepo()
 	ln := newMilestoneLN(t)

@@ -531,7 +531,7 @@ export default function PublicDealPage() {
                     ms={ms}
                     isLast={i === milestones.length - 1}
                     canAct={clientAuthorized && !terminal}
-                    canFund={!terminal && !isDisputed}
+                    canFund={!terminal && !isDisputed && fundableMilestone?.id === ms.id}
                     actionLoading={actionLoading}
                     onFund={() => openFundDialog(ms.id, `milestone ${ms.order}`)}
                     onPrepareInvoice={() => handlePrepareInvoice(ms.id)}
