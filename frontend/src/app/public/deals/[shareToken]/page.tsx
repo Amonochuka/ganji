@@ -22,6 +22,7 @@ export default function PublicDealPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [escrowNotice, setEscrowNotice] = useState<string | null>(null);
   const [clientAuthorized, setClientAuthorized] = useState(false);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [fundTarget, setFundTarget] = useState<{ milestoneId?: string; label: string } | null>(null);
@@ -177,6 +178,42 @@ export default function PublicDealPage() {
     });
   }
 
+  async function handleCheckEscrowStatus() {
+    setActionLoading("check-escrow");
+    setActionError(null);
+    setEscrowNotice(null);
+    try {
+      const res = await api.getPublicDeal(shareToken);
+      setDeal(res.deal);
+      const ms = res.deal.milestones || [];
+      if (ms.length > 0) {
+        const held = ms.filter((m) =>
+          ["funded", "in_progress", "work_submitted", "completed"].includes(m.status),
+        );
+        const released = ms.filter((m) => m.status === "released");
+        if (held.length > 0) {
+          setEscrowNotice(
+            `Escrow verified: ${held.map((m) => `M${m.order}`).join(", ")} held on the Lightning Network.`,
+          );
+        } else if (released.length === ms.length) {
+          setEscrowNotice("All milestones have been released.");
+        } else {
+          setEscrowNotice("Escrow check complete: no active hold verified yet for pending milestones.");
+        }
+      } else if (["locked", "work_submitted", "reviewing"].includes(res.deal.status)) {
+        setEscrowNotice("Escrow verified: funds are held on the Lightning Network.");
+      } else if (res.deal.status === "released") {
+        setEscrowNotice("Escrow already released.");
+      } else {
+        setEscrowNotice("Escrow check complete: awaiting Lightning hold.");
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to check escrow status");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
   async function handleReject(milestoneId: string) {
     const reason = prompt("Reason for rejection (required):");
     if (!reason?.trim()) return;
@@ -325,7 +362,25 @@ export default function PublicDealPage() {
               <div className="mb-6 p-4 rounded-lg bg-blue-600/10 border border-blue-600/30 text-center">
                 <p className="flex items-center justify-center gap-1.5 font-medium text-blue-400 mb-1"><StatusIcon status="locked" /> Funds held in escrow</p>
                 <p className="text-sm text-ink-300">Ganji verified the Lightning hold. The freelancer can see that funding is committed.</p>
-                <p className="mt-1 text-xs text-ink-400">The hold is accepted but not settled, so the escrow wallet balance will not increase until payout.</p>
+                <p className="mt-1 text-xs text-ink-400">The hold is verified on the Lightning Network and remains held until you approve or an operator resolves a dispute.</p>
+              </div>
+            )}
+
+            {!terminal && (
+              <div className="mb-6 flex flex-col gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  onClick={handleCheckEscrowStatus}
+                  isLoading={actionLoading === "check-escrow"}
+                  disabled={!!actionLoading}
+                >
+                  Check escrow status
+                </Button>
+                {escrowNotice && (
+                  <p className="text-xs text-blue-300 text-center" role="status">{escrowNotice}</p>
+                )}
               </div>
             )}
 

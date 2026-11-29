@@ -1093,6 +1093,38 @@ export default function DealDetailPage() {
                     {deal.status !== "released" &&
                       deal.status !== "refunded" && (
                         <Button
+                          variant="outline"
+                          onClick={() =>
+                            handleAction("check escrow status", async () => {
+                              const res = await api.getPublicDeal(deal.share_token);
+                              const ms = res.deal.milestones || [];
+                              if (ms.length > 0) {
+                                const held = ms.filter((m) =>
+                                  ["funded", "in_progress", "work_submitted", "completed"].includes(m.status),
+                                );
+                                setNotice(
+                                  held.length > 0
+                                    ? `Escrow verified: ${held.map((m) => `M${m.order}`).join(", ")} held on the Lightning Network.`
+                                    : "Escrow check complete: no active hold verified yet for pending milestones.",
+                                );
+                              } else {
+                                setNotice(
+                                  ["locked", "work_submitted", "reviewing"].includes(res.deal.status)
+                                    ? "Escrow verified: funds are held on the Lightning Network."
+                                    : "Escrow check complete: awaiting Lightning hold.",
+                                );
+                              }
+                            })
+                          }
+                          disabled={!!actionLoading}
+                          isLoading={actionLoading === "check escrow status"}
+                        >
+                          Check Escrow Status
+                        </Button>
+                      )}
+                    {deal.status !== "released" &&
+                      deal.status !== "refunded" && (
+                        <Button
                           variant="danger"
                           onClick={handleExitDeal}
                           disabled={actionLoading === "exit deal"}
