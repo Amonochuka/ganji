@@ -265,6 +265,125 @@ func TestDownloadArtifactUnknownOrMismatched(t *testing.T) {
 	}
 }
 
+// --- Area 4 security tests ---
+
+// TestDeleteArtifactBlockedWhenWorkSubmitted verifies that a freelancer cannot
+// destroy deliverables once work has been submitted for review.
+func TestDeleteArtifactBlockedWhenWorkSubmitted(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+
+	service, _ := newTestServiceWithStorage(t, repo, 1024)
+	artifact := uploadHelper(t, service, deal.ID, "delivered work")
+
+	// Advance the milestone to work_submitted.
+	ms := repo.milestones["deal-1-m1"]
+	ms.Status = MilestoneWorkSubmitted
+	repo.milestones["deal-1-m1"] = ms
+
+	err := service.DeleteArtifact(context.Background(), "freelancer-1", deal.ID, artifact.ID)
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition when work is submitted, got %v", err)
+	}
+}
+
+// TestDeleteArtifactBlockedWhenDisputed verifies that deliverables cannot be
+// deleted while the milestone is under dispute (they are evidence).
+func TestDeleteArtifactBlockedWhenDisputed(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+
+	service, _ := newTestServiceWithStorage(t, repo, 1024)
+	artifact := uploadHelper(t, service, deal.ID, "delivered work")
+
+	ms := repo.milestones["deal-1-m1"]
+	ms.Status = MilestoneDisputed
+	repo.milestones["deal-1-m1"] = ms
+
+	err := service.DeleteArtifact(context.Background(), "freelancer-1", deal.ID, artifact.ID)
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition when milestone is disputed, got %v", err)
+	}
+}
+
+// TestDeleteArtifactBlockedWhenReleased verifies that deliverables are frozen
+// after a milestone has been released (client already approved payment).
+func TestDeleteArtifactBlockedWhenReleased(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+
+	service, _ := newTestServiceWithStorage(t, repo, 1024)
+	artifact := uploadHelper(t, service, deal.ID, "delivered work")
+
+	ms := repo.milestones["deal-1-m1"]
+	ms.Status = MilestoneReleased
+	repo.milestones["deal-1-m1"] = ms
+
+	err := service.DeleteArtifact(context.Background(), "freelancer-1", deal.ID, artifact.ID)
+	if !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition when milestone is released, got %v", err)
+	}
+}
+
+// TestDownloadPublicArtifactBlockedAfterRefund verifies that the public share
+// link endpoint refuses downloads once a deal has been fully refunded so a
+// client cannot retain deliverables they did not ultimately pay for.
+func TestDownloadPublicArtifactBlockedAfterRefund(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+
+	service, _ := newTestServiceWithStorage(t, repo, 1024)
+	artifact := uploadHelper(t, service, deal.ID, "delivered work")
+
+	deal.Status = StatusRefunded
+
+	_, _, _, err := service.DownloadPublicArtifact(context.Background(), deal.ShareToken, artifact.ID)
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden after deal refunded, got %v", err)
+	}
+}
+
+// TestDownloadArtifactClientBlockedAfterRefund verifies that a client is
+// blocked from downloading after the deal is refunded, while the freelancer
+// retains access for their own records.
+func TestDownloadArtifactClientBlockedAfterRefund(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+
+	service, _ := newTestServiceWithStorage(t, repo, 1024)
+	artifact := uploadHelper(t, service, deal.ID, "delivered work")
+
+	deal.Status = StatusRefunded
+
+	// Client download must be blocked.
+	_, _, _, err := service.DownloadArtifact(context.Background(), "visitor-id", "client@example.com", deal.ID, artifact.ID, false)
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for client after refund, got %v", err)
+	}
+
+	// Freelancer download must still work.
+	_, out, _, err := service.DownloadArtifact(context.Background(), "freelancer-1", "", deal.ID, artifact.ID, false)
+	if err != nil {
+		t.Fatalf("expected freelancer to still download after refund, got %v", err)
+	}
+	out.Close()
+}
+
+// TestUploadArtifactBlockedWhenDisputed verifies that milestone-mode uploads
+// are rejected when the deal is in a disputed state.
+func TestUploadArtifactBlockedWhenDisputed(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+	deal.Status = StatusDisputed
+
+	service, _ := newTestServiceWithStorage(t, repo, 1024)
+
+	_, err := service.UploadArtifact(context.Background(), "freelancer-1", deal.ID, "deal-1-m1", ArtifactSourceCode, "a.txt", strings.NewReader("x"))
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput when deal is disputed, got %v", err)
+	}
+}
+
 // fileCount returns the number of regular files under root (storage dirs and
 // subdirectories don't count).
 func fileCount(root string) int {

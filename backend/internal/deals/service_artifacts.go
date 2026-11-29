@@ -65,7 +65,7 @@ func (s *Service) UploadArtifact(ctx context.Context, userID, dealID, milestoneI
 	}
 	if len(ms) > 0 {
 		switch deal.Status {
-		case StatusReleased, StatusRefunded:
+		case StatusReleased, StatusRefunded, StatusDisputed:
 			return nil, fmt.Errorf("%w: uploads are no longer allowed", ErrInvalidInput)
 		}
 		if strings.TrimSpace(milestoneID) == "" {
@@ -150,6 +150,34 @@ func (s *Service) DeleteArtifact(ctx context.Context, userID, dealID, artifactID
 		return ErrArtifactNotFound
 	}
 
+	// Deliverables are frozen once work is submitted, under review, released,
+	// disputed, or refunded — they are evidence the client paid for or that an
+	// operator may need. Only allow deletion while the milestone is still active.
+	if artifact.MilestoneID != nil {
+		ms, err := s.repo.GetMilestonesByDeal(ctx, dealID)
+		if err != nil {
+			return err
+		}
+		for i := range ms {
+			if ms[i].ID == *artifact.MilestoneID {
+				switch ms[i].Status {
+				case MilestoneInProgress, MilestoneFunded:
+					// allowed
+				default:
+					return fmt.Errorf("%w: deliverables are frozen once work is submitted or the deal is closed", ErrInvalidTransition)
+				}
+				break
+			}
+		}
+	} else {
+		switch deal.Status {
+		case StatusLocked, StatusAwaitingPayment:
+			// allowed
+		default:
+			return fmt.Errorf("%w: deliverables are frozen once work is submitted or the deal is closed", ErrInvalidTransition)
+		}
+	}
+
 	if err := s.repo.DeleteArtifact(ctx, artifactID); err != nil {
 		return err
 	}
@@ -191,6 +219,28 @@ func (s *Service) DownloadArtifact(ctx context.Context, userID, email, dealID, a
 
 	if !isOperator && deal.FreelancerID != userID && !strings.EqualFold(deal.ClientEmail, email) {
 		return nil, nil, 0, ErrForbidden
+	}
+
+	// Block client downloads after the deal is fully refunded or a milestone is
+	// refunded/exited. The freelancer and operators retain access for their records.
+	if !isOperator && deal.FreelancerID != userID {
+		if deal.Status == StatusRefunded {
+			return nil, nil, 0, ErrForbidden
+		}
+		if artifact.MilestoneID != nil {
+			ms, err := s.repo.GetMilestonesByDeal(ctx, artifact.DealID)
+			if err != nil {
+				return nil, nil, 0, err
+			}
+			for i := range ms {
+				if ms[i].ID == *artifact.MilestoneID {
+					if ms[i].Status == MilestoneRefunded || ms[i].Status == MilestoneExited {
+						return nil, nil, 0, ErrForbidden
+					}
+					break
+				}
+			}
+		}
 	}
 
 	reader, size, err := s.openStoredArtifact(ctx, artifact)
@@ -258,6 +308,28 @@ func (s *Service) DownloadPublicArtifact(ctx context.Context, shareToken, artifa
 	}
 	if artifact.DealID != deal.ID {
 		return nil, nil, 0, ErrArtifactNotFound
+	}
+
+	// Public share links are for the client. Block downloads once the deal is
+	// refunded (client exited and got their money back) or the specific milestone
+	// was refunded/exited so the client cannot freely retain deliverables they
+	// did not pay for.
+	if deal.Status == StatusRefunded {
+		return nil, nil, 0, ErrForbidden
+	}
+	if artifact.MilestoneID != nil {
+		ms, err := s.repo.GetMilestonesByDeal(ctx, deal.ID)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		for i := range ms {
+			if ms[i].ID == *artifact.MilestoneID {
+				if ms[i].Status == MilestoneRefunded || ms[i].Status == MilestoneExited {
+					return nil, nil, 0, ErrForbidden
+				}
+				break
+			}
+		}
 	}
 
 	reader, size, err := s.openStoredArtifact(ctx, artifact)
