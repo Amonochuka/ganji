@@ -217,7 +217,7 @@ Public. Funds the escrow hold from the client's linked LNbits wallet (Bob/`polar
 }
 ```
 
-`wallet_url` must be an `http`/`https` URL with a host; userinfo, query strings, and fragments are rejected, and there is no allowlist. `wallet_key` is used for this request only — it is never stored or logged. `milestone_id` is optional: when present, that milestone's hold is funded (it must belong to the deal and still be `pending`/`awaiting_payment`); when omitted, the first unfunded milestone is funded, or the legacy deal-level hold if there are no milestones.
+`wallet_url` must be an `http`/`https` URL with a host; userinfo, query strings, and fragments are rejected, and there is no allowlist. `wallet_key` is used for this request only — it is never stored or logged. `milestone_id` is optional: when present, that milestone's hold is funded (it must belong to the deal and still be `pending`/`awaiting_payment`); when omitted, the first unfunded milestone is funded.
 
 The backend pays the hold invoice from the linked wallet, then requires `internal/lnd.Client` to confirm an accepted hold on `polar-n3-Es`: matching `payment_hash`/amount, `State == ACCEPTED`, `settled == false`, `settle_date == 0`. LNbits `paid=true` alone is not enough. If no accepted-hold checker is configured the service returns `ErrVerificationUnavailable`; this endpoint maps it to `503`. Accepted-hold proof applies to milestone funding too: the milestone moves `awaiting_payment → funded → in_progress` (and the deal to `locked`) only after verification.
 
@@ -325,16 +325,7 @@ Create a new deal. Generates a fresh escrow preimage `R`, draws a **hold invoice
 
 With `milestones` (≥1, each `title`, positive `amount_sats`, optional `payee_invoice`, and either `work_start_at`/`work_due_at` or legacy `delivery_days`) the deal is created in **sequential per-milestone mode**: no single upfront deal hold; `amount_sats` is derived as the sum; M1 is funded immediately (`FundMilestone` → per-milestone hold invoice); later milestones get their hold only after the previous milestone is `released` (paid). When all milestone amounts are equal, one deal-level `payee_invoice` may be reused; when amounts differ, every milestone must supply its own exact-amount `payee_invoice` or creation fails with `400`. Freelancer-set `work_start_at`/`work_due_at` define the work window; `delivery_days` is derived from that window (1–3650 days) and old clients may still send just `delivery_days` (defaults to 7). Each milestone hold invoice expires at the explicit due date, or at `delivery_days * 86400` from hold creation for legacy rows. `due_at` prefers the explicit due date, falling back to `funded_at + delivery_days`. `LNBITS_HOLD_INVOICE_EXPIRY_SECONDS` is only the fallback for holds without a per-milestone expiry. `deal.Invoice`/`deal.CheckingID`/`deal.PayeeInvoice` mirror the active (M1) hold and payout destination for compatibility. The frontend sends one dated milestone even for a one-step deal, so every deal has an explicit work window.
 
-**Request (legacy single-hold)**
-```json
-{
-  "title": "Landing page redesign",
-  "amount_sats": 50000,
-  "source_platform": "Telegram",
-  "client_email": "client@example.com",
-  "payee_invoice": "lnbc50000n1..."
-}
-```
+
 
 **Request (milestone mode)**
 ```json
@@ -910,7 +901,7 @@ confirmation). Live block-header verification is optional — set
 
 Public endpoint called by LNbits when an invoice is paid. No JWT auth required.
 
-Currently reconciles **deal-level** holds only (`awaiting_payment → locked` for legacy single-hold deals), and only after the LND accepted-hold check on Es succeeds; LNbits `paid=true` alone is ignored. Milestone holds (`awaiting_payment → funded → in_progress`) are reconciled by poll/refresh (`refreshMilestonePayment`, called from `SubmitWork`/public views) — there is no milestone webhook path yet.
+Currently reconciles deal holds only after the LND accepted-hold check on Es succeeds; LNbits `paid=true` alone is ignored. Milestone holds (`awaiting_payment → funded → in_progress`) are reconciled by poll/refresh (`refreshMilestonePayment`, called from `SubmitWork`/public views) — there is no milestone webhook path yet.
 
 **Headers:**
 - `Content-Type: application/json`

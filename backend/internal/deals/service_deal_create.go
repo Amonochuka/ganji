@@ -15,10 +15,6 @@ const (
 	maxMilestonesPerDeal   = 25
 )
 
-func (s *Service) CreateDeal(ctx context.Context, deal *Deal) error {
-	return s.CreateDealWithMilestones(ctx, deal, nil)
-}
-
 func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, milestones []MilestoneInput) error {
 	deal.Title = strings.TrimSpace(deal.Title)
 	deal.SourcePlatform = strings.TrimSpace(deal.SourcePlatform)
