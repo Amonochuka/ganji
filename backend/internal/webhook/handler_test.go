@@ -51,7 +51,7 @@ func setupWebhookRouterWithOptions(service *Service, secret string, allowInsecur
 
 	router := gin.New()
 	handler := NewHandler(service, secret, allowInsecure)
-	RegisterRoutes(router, handler)
+	RegisterRoutes(router.Group("/webhooks"), handler)
 
 	return router
 }

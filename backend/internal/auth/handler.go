@@ -225,12 +225,12 @@ func (h *Handler) GetMe(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"user": user})
 }
 
+// RegisterRoutes mounts auth routes on an /auth-scoped router.
 func RegisterRoutes(router gin.IRouter, h *Handler) {
-	group := router.Group("/auth")
-	group.POST("/signup", h.Signup)
-	group.POST("/login", h.Login)
-	group.POST("/logout", h.Logout)
-	group.POST("/refresh-token", h.RefreshToken)
+	router.POST("/signup", h.Signup)
+	router.POST("/login", h.Login)
+	router.POST("/logout", h.Logout)
+	router.POST("/refresh-token", h.RefreshToken)
 }
 
 // RegisterProtectedRoutes mounts auth routes that require a valid access token.

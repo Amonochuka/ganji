@@ -87,10 +87,7 @@ func setupRouter(cfg *config.Config, dbConn *sql.DB, uploadStore storage.Storage
 	authGroup := router.Group("/auth")
 	authGroup.Use(middleware.RateLimitAuth())
 	authHandler := auth.NewHandler(authService)
-	authGroup.POST("/signup", authHandler.Signup)
-	authGroup.POST("/login", authHandler.Login)
-	authGroup.POST("/logout", authHandler.Logout)
-	authGroup.POST("/refresh-token", authHandler.RefreshToken)
+	auth.RegisterRoutes(authGroup, authHandler)
 
 	dealRepo := deals.NewRepository(dbConn, cfg.PreimageEncryptionKey)
 
@@ -156,19 +153,11 @@ func setupRouter(cfg *config.Config, dbConn *sql.DB, uploadStore storage.Storage
 
 	deals.RegisterRoutes(protected, dealHandler)
 	publicDeals := router.Group("/public")
-	publicDeals.Use(middleware.RateLimitByIP(60, time.Minute))
-	publicDeals.GET("/deals/:shareToken", dealHandler.GetPublicDeal)
-	publicDeals.GET("/deals/:shareToken/milestones", dealHandler.PublicListMilestones)
-	publicDeals.POST("/deals/:shareToken/fund", dealHandler.FundDeal)
-	publicDeals.POST("/deals/:shareToken/milestones/:milestoneID/prepare", dealHandler.PublicPrepareMilestone)
+	publicDeals.Use(middleware.RateLimitPublic())
+	deals.RegisterPublicRoutes(publicDeals, dealHandler)
 	publicClientActions := publicDeals.Group("")
 	publicClientActions.Use(middleware.AuthRequired(tokenManager, authRepo))
-	publicClientActions.GET("/deals/:shareToken/authorization", dealHandler.PublicDealAuthorization)
-	publicClientActions.POST("/deals/:shareToken/approve", dealHandler.PublicApproveDeal)
-	publicClientActions.POST("/deals/:shareToken/payout/reset", dealHandler.PublicResetPayout)
-	publicClientActions.POST("/deals/:shareToken/milestones/:milestoneID/accept-next", dealHandler.PublicAcceptNextMilestone)
-	publicClientActions.POST("/deals/:shareToken/milestones/:milestoneID/reject", dealHandler.PublicRejectMilestone)
-	publicClientActions.POST("/deals/:shareToken/exit", dealHandler.PublicExitDeal)
+	deals.RegisterPublicClientRoutes(publicClientActions, dealHandler)
 	deals.RegisterPublicArtifactRoutes(publicDeals, dealHandler)
 	deals.RegisterArtifactRoutes(protected, dealHandler)
 	deals.RegisterVerificationRoutes(protected, dealHandler)
@@ -185,7 +174,7 @@ func setupRouter(cfg *config.Config, dbConn *sql.DB, uploadStore storage.Storage
 	webhookHandler := webhook.NewHandler(webhookService, cfg.LNBitsWebhookSecret, cfg.AllowInsecureWebhooks)
 	webhookGroup := router.Group("/webhooks")
 	webhookGroup.Use(middleware.RateLimitByIP(100, time.Minute))
-	webhookGroup.POST("/lnbits", webhookHandler.HandleLNbitsWebhook)
+	webhook.RegisterRoutes(webhookGroup, webhookHandler)
 
 	cv.RegisterRoutes(router, cv.NewHandler(cvService))
 

@@ -11,7 +11,6 @@ func RegisterRoutes(router gin.IRouter, h *Handler) {
 	group.GET("/:dealID/payment", h.CheckPayment)
 	group.PATCH("/:dealID/status", h.UpdateDealStatus)
 	group.POST("/:dealID/submit", h.SubmitWork)
-	group.POST("/:dealID/approve", h.ApproveDeal)
 	group.POST("/:dealID/dispute", h.DisputeDeal)
 	group.PATCH("/:dealID/payee-invoice", h.UpdatePayeeInvoice)
 	group.POST("/:dealID/share-link", h.RotateShareLink)
@@ -22,17 +21,25 @@ func RegisterRoutes(router gin.IRouter, h *Handler) {
 	group.POST("/wallet/invoice", h.GenerateInvoice)
 }
 
-// RegisterPublicRoutes registers the public (unauthenticated) deal routes.
-// These are mounted on the root router, not the protected group.
+// RegisterPublicRoutes mounts share-token routes that do not require a bearer
+// token. Callers are responsible for mounting these under /public with the
+// public rate limiter.
 func RegisterPublicRoutes(router gin.IRouter, h *Handler) {
-	public := router.Group("/public")
-	public.GET("/deals/:shareToken", h.GetPublicDeal)
-	public.GET("/deals/:shareToken/milestones", h.PublicListMilestones)
-	public.POST("/deals/:shareToken/fund", h.FundDeal)
-	public.POST("/deals/:shareToken/milestones/:milestoneID/prepare", h.PublicPrepareMilestone)
-	public.POST("/deals/:shareToken/approve", h.PublicApproveDeal)
-	public.POST("/deals/:shareToken/payout/reset", h.PublicResetPayout)
-	public.POST("/deals/:shareToken/milestones/:milestoneID/accept-next", h.PublicAcceptNextMilestone)
-	public.POST("/deals/:shareToken/milestones/:milestoneID/reject", h.PublicRejectMilestone)
-	public.POST("/deals/:shareToken/exit", h.PublicExitDeal)
+	group := router.Group("/deals/:shareToken")
+	group.GET("", h.GetPublicDeal)
+	group.GET("/milestones", h.PublicListMilestones)
+	group.POST("/fund", h.FundDeal)
+	group.POST("/milestones/:milestoneID/prepare", h.PublicPrepareMilestone)
+}
+
+// RegisterPublicClientRoutes mounts share-token routes that require
+// authentication. Callers must attach middleware.AuthRequired; handlers still
+// verify that the authenticated email matches the deal client.
+func RegisterPublicClientRoutes(router gin.IRouter, h *Handler) {
+	group := router.Group("/deals/:shareToken")
+	group.GET("/authorization", h.PublicDealAuthorization)
+	group.POST("/payout/reset", h.PublicResetPayout)
+	group.POST("/milestones/:milestoneID/accept-next", h.PublicAcceptNextMilestone)
+	group.POST("/milestones/:milestoneID/reject", h.PublicRejectMilestone)
+	group.POST("/exit", h.PublicExitDeal)
 }

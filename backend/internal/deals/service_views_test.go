@@ -161,7 +161,10 @@ func newTestPublicRouter(t *testing.T, service *Service, email string) *gin.Engi
 		c.Set("email", email)
 		c.Next()
 	})
-	RegisterPublicRoutes(router, NewHandler(service))
+	handler := NewHandler(service)
+	public := router.Group("/public")
+	RegisterPublicRoutes(public, handler)
+	RegisterPublicClientRoutes(public, handler)
 	return router
 }
 
@@ -172,7 +175,6 @@ func TestPublicMoneyActionsRejectWrongClientEmail(t *testing.T) {
 	router := newTestPublicRouter(t, service, "intruder@example.com")
 
 	routes := []string{
-		"/public/deals/share-deal-1/approve",
 		"/public/deals/share-deal-1/payout/reset",
 		"/public/deals/share-deal-1/milestones/deal-1-m1/accept-next",
 		"/public/deals/share-deal-1/milestones/deal-1-m1/reject",

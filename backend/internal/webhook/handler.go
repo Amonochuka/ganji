@@ -82,6 +82,7 @@ func (h *Handler) HandleLNbitsWebhook(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
+// RegisterRoutes mounts webhook routes on a /webhooks-scoped router.
 func RegisterRoutes(router gin.IRouter, h *Handler) {
-	router.POST("/webhooks/lnbits", h.HandleLNbitsWebhook)
+	router.POST("/lnbits", h.HandleLNbitsWebhook)
 }
