@@ -24,3 +24,6 @@ cookies.txt
 
 # Node dependencies (install with npm install)
 node_modules/
+
+# Local demo artifacts
+backend/uploads/

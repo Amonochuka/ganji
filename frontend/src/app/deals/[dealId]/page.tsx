@@ -352,6 +352,74 @@ export default function DealDetailPage() {
     });
   }
 
+  async function handleCheckEscrowStatus() {
+    setActionError(null);
+    setNotice(null);
+    setActionLoading("check escrow status");
+    try {
+      const res = await api.getPublicDeal(deal.share_token);
+      const ms = res.deal.milestones || [];
+      let escrowNotice: string;
+      if (ms.length > 0) {
+        const held = ms.filter((m) =>
+          ["funded", "in_progress", "work_submitted", "completed"].includes(
+            m.status,
+          ),
+        );
+        escrowNotice =
+          held.length > 0
+            ? `Escrow verified: ${held.map((m) => `M${m.order}`).join(", ")} held on the Lightning Network.`
+            : "Escrow check complete: no active hold verified yet for pending milestones.";
+      } else {
+        escrowNotice = ["locked", "work_submitted", "reviewing"].includes(
+          res.deal.status,
+        )
+          ? "Escrow verified: funds are held on the Lightning Network."
+          : "Escrow check complete: awaiting Lightning hold.";
+      }
+      await Promise.all([fetchDeal(true), fetchMilestones(), fetchArtifacts()]);
+      setNotice(escrowNotice);
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Failed to check escrow status",
+      );
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function handleCheckSubmittedWork() {
+    if (!tokens) return;
+    setActionError(null);
+    setNotice(null);
+    setActionLoading("check submitted work");
+    try {
+      const [dealRes, milestoneRes] = await Promise.all([
+        api.getDeal(dealId, tokens.access_token),
+        api.listMilestones(dealId, tokens.access_token),
+      ]);
+      setDeal(dealRes.deal);
+      setMilestones(milestoneRes.milestones);
+      await fetchArtifacts();
+      setNotice(
+        milestoneRes.milestones.some((m) => m.status === "work_submitted") ||
+          ["work_submitted", "reviewing"].includes(dealRes.deal.status)
+          ? "Submitted work is ready for review in the Milestones section."
+          : "No submitted work yet.",
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Failed to check submitted work",
+      );
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
   async function handleRefreshStatus() {
     if (!tokens) return;
     setActionError(null);
@@ -1102,43 +1170,28 @@ export default function DealDetailPage() {
                         <StatusIcon status="refunded" /> Escrow refunded
                       </span>
                     )}
-                    {deal.status === "awaiting_payment" && (
-                      <span className="flex items-center px-3 py-2 text-sm text-yellow-400">
-                        Fund escrow via the share link; this page updates after
-                        the hold is verified.
-                      </span>
-                    )}
                     {deal.status !== "released" &&
                       deal.status !== "refunded" && (
-                        <Button
-                          variant="outline"
-                          onClick={() =>
-                            handleAction("check escrow status", async () => {
-                              const res = await api.getPublicDeal(deal.share_token);
-                              const ms = res.deal.milestones || [];
-                              if (ms.length > 0) {
-                                const held = ms.filter((m) =>
-                                  ["funded", "in_progress", "work_submitted", "completed"].includes(m.status),
-                                );
-                                setNotice(
-                                  held.length > 0
-                                    ? `Escrow verified: ${held.map((m) => `M${m.order}`).join(", ")} held on the Lightning Network.`
-                                    : "Escrow check complete: no active hold verified yet for pending milestones.",
-                                );
-                              } else {
-                                setNotice(
-                                  ["locked", "work_submitted", "reviewing"].includes(res.deal.status)
-                                    ? "Escrow verified: funds are held on the Lightning Network."
-                                    : "Escrow check complete: awaiting Lightning hold.",
-                                );
-                              }
-                            })
-                          }
-                          disabled={!!actionLoading}
-                          isLoading={actionLoading === "check escrow status"}
-                        >
-                          Check Escrow Status
-                        </Button>
+                        <>
+                          <Button
+                            variant="outline"
+                            onClick={handleCheckSubmittedWork}
+                            disabled={!!actionLoading}
+                            isLoading={
+                              actionLoading === "check submitted work"
+                            }
+                          >
+                            Check for Submitted Work
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={handleCheckEscrowStatus}
+                            disabled={!!actionLoading}
+                            isLoading={actionLoading === "check escrow status"}
+                          >
+                            Check Escrow Status
+                          </Button>
+                        </>
                       )}
                     {deal.status !== "released" &&
                       deal.status !== "refunded" &&
