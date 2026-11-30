@@ -39,14 +39,47 @@ export function getStatusLabel(status: string): string {
 }
 
 export function StatusTimeline({ deal }: { deal: DealView }) {
-  const steps = ["awaiting_payment", "locked", "work_submitted", "released"];
+  const milestones = deal.milestones ?? [];
+  const hasReleasedMilestone =
+    deal.status === "released" || milestones.some((m) => m.status === "released");
+  const hasRefundedMilestone =
+    deal.status === "refunded" || milestones.some((m) => m.status === "refunded");
+  const hasDisputedMilestone = milestones.some((m) =>
+    ["disputed", "rejected"].includes(m.status),
+  );
+  const steps = [
+    "awaiting_payment",
+    "locked",
+    "work_submitted",
+    "released",
+    "refunded",
+  ];
+  const terminal = hasRefundedMilestone
+    ? "refunded"
+    : deal.status === "released"
+      ? "released"
+      : deal.status;
   return (
     <ol className="space-y-2 text-sm">
       {steps.map((s) => (
-        <li key={s} className={deal.status === s ? "text-gold-400 font-medium" : "text-ink-400"}>{getStatusLabel(s)}</li>
+        <li
+          key={s}
+          className={
+            terminal === s
+              ? "text-gold-400 font-medium"
+              : (s === "released" && hasReleasedMilestone) ||
+                  (s === "refunded" && hasRefundedMilestone) ||
+                  ["awaiting_payment", "locked", "work_submitted"].includes(s)
+                ? "text-ink-300"
+                : "text-ink-400"
+          }
+        >
+          {getStatusLabel(s)}
+        </li>
       ))}
-      {deal.status === "disputed" && <li className="text-red-400 font-medium">Disputed</li>}
-      {deal.status === "refunded" && <li className="text-gray-400 font-medium">Refunded</li>}
+      {(deal.status === "disputed" || hasDisputedMilestone) && (
+        <li className="text-red-400 font-medium">Under independent review</li>
+      )}
     </ol>
   );
 }

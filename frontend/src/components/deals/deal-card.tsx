@@ -27,9 +27,63 @@ function isStuckDeal(deal: DealView): boolean {
   return deal.milestones?.some((m) => m.payout_reset_available) ?? false;
 }
 
+const milestoneStatusLabels: Record<string, string> = {
+  pending: "Pending",
+  awaiting_payment: "Awaiting Payment",
+  funded: "Funds Held",
+  in_progress: "In Progress",
+  work_submitted: "Work Submitted",
+  completed: "Approved (payout pending)",
+  released: "Released",
+  exited: "Exited",
+  rejected: "Under independent review",
+  disputed: "Under independent review",
+  refunded: "Refunded",
+};
+
+const milestoneStatusClasses: Record<string, string> = {
+  pending: "bg-yellow-600/20 text-yellow-400 border-yellow-600/30",
+  awaiting_payment: "bg-yellow-600/20 text-yellow-400 border-yellow-600/30",
+  funded: "bg-blue-600/20 text-blue-400 border-blue-600/30",
+  in_progress: "bg-blue-600/20 text-blue-400 border-blue-600/30",
+  work_submitted: "bg-purple-600/20 text-purple-400 border-purple-600/30",
+  completed: "bg-indigo-600/20 text-indigo-400 border-indigo-600/30",
+  released: "bg-green-600/20 text-green-400 border-green-600/30",
+  exited: "bg-gray-600/20 text-gray-400 border-gray-600/30",
+  rejected: "bg-orange-600/20 text-orange-400 border-orange-600/30",
+  disputed: "bg-red-600/20 text-red-400 border-red-600/30",
+  refunded: "bg-gray-600/20 text-gray-400 border-gray-600/30",
+};
+
+function iconStatus(status: string): string {
+  if (["funded", "in_progress", "completed"].includes(status)) return "locked";
+  if (status === "work_submitted") return "work_submitted";
+  if (["rejected", "disputed"].includes(status)) return "disputed";
+  if (["exited", "refunded"].includes(status)) return "refunded";
+  return status;
+}
+
 export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
   const [copyMessage, setCopyMessage] = useState("");
   const config = statusConfig[deal.status];
+  const activeMilestone =
+    deal.milestones?.find((m) =>
+      !["released", "refunded", "exited"].includes(m.status),
+    ) ??
+    deal.milestones?.find((m) => m.status === "refunded") ??
+    deal.milestones?.[deal.milestones.length - 1];
+  const statusLabel = activeMilestone
+    ? milestoneStatusLabels[activeMilestone.status] ?? config.label
+    : config.label;
+  const statusClassName = activeMilestone
+    ? milestoneStatusClasses[activeMilestone.status] ?? config.className
+    : config.className;
+  const displayStatus = activeMilestone
+    ? iconStatus(activeMilestone.status)
+    : deal.status;
+  const activeMilestoneLabel = activeMilestone
+    ? `M${activeMilestone.order}${activeMilestone.title ? ` — ${activeMilestone.title}` : ""}`
+    : null;
   const amount = formatCurrency(deal.amount_sats);
   const stuck = isStuckDeal(deal);
 
@@ -73,16 +127,21 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
               Stuck
             </span>
           )}
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${config.className} whitespace-nowrap`}>
-            <StatusIcon status={deal.status} /> {config.label}
+          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${statusClassName} whitespace-nowrap`}>
+            <StatusIcon status={displayStatus} /> {statusLabel}
           </span>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4 mb-4">
         <div>
-          <p className="text-xs text-ink-500 uppercase tracking-wide">Amount</p>
+          <p className="text-xs text-ink-500 uppercase tracking-wide">Total amount</p>
           <p className="font-mono text-xl font-medium text-ink-100 mono-tabular">{amount}</p>
+          {activeMilestone && activeMilestoneLabel && (
+            <p className="mt-1 text-xs text-gold-400">
+              {activeMilestoneLabel} — {formatCurrency(activeMilestone.amount_sats)}
+            </p>
+          )}
         </div>
         <div>
           <p className="text-xs text-ink-500 uppercase tracking-wide">Client</p>

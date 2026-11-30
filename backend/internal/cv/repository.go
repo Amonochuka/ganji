@@ -80,8 +80,11 @@ func (r *Repository) ListEntries(ctx context.Context, slug string) ([]Entry, err
 		FROM cv_entries cv
 		JOIN artifacts a ON a.id = cv.artifact_id
 		JOIN deals d ON d.id = a.deal_id
+		LEFT JOIN milestones m ON m.id = a.milestone_id
 		JOIN users u ON u.id = d.freelancer_id
-		WHERE u.slug = $1 AND d.status = 'released'
+		WHERE u.slug = $1
+		  AND d.status = 'released'
+		  AND (a.milestone_id IS NULL OR m.status = 'released')
 		ORDER BY d.verified_at DESC, cv.created_at DESC;
 	`
 	rows, err := r.q.QueryContext(ctx, query, slug)
@@ -131,12 +134,16 @@ func (r *Repository) ListEntries(ctx context.Context, slug string) ([]Entry, err
 
 // releasedArtifactSelector is the shared FROM/JOIN that restricts an artifact
 // set to released deals owned by a given freelancer and lacking a CV anchor.
+// Milestone-tagged artifacts are only anchorable when that milestone is released;
+// legacy/null-milestone artifacts on a released deal remain anchorable.
 const releasedArtifactSelector = `
 		SELECT a.id, a.storage_key, a.deal_id
 		FROM artifacts a
 		JOIN deals d ON d.id = a.deal_id
+		LEFT JOIN milestones m ON m.id = a.milestone_id
 		WHERE d.freelancer_id = $1
 		  AND d.status = 'released'
+		  AND (a.milestone_id IS NULL OR m.status = 'released')
 		  AND NOT EXISTS (
 		  	SELECT 1 FROM cv_entries cv WHERE cv.artifact_id = a.id
 		  )
@@ -238,8 +245,12 @@ func (r *Repository) GetEntryForVerify(ctx context.Context, entryID, slug string
 		FROM cv_entries cv
 		JOIN artifacts a ON a.id = cv.artifact_id
 		JOIN deals d ON d.id = a.deal_id
+		LEFT JOIN milestones m ON m.id = a.milestone_id
 		JOIN users u ON u.id = d.freelancer_id
-		WHERE cv.id = $1 AND u.slug = $2;
+		WHERE cv.id = $1
+		  AND u.slug = $2
+		  AND d.status = 'released'
+		  AND (a.milestone_id IS NULL OR m.status = 'released');
 	`
 	rec := entryRecord{}
 	verifiedAt := sql.NullTime{}

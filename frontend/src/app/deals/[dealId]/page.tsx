@@ -95,31 +95,35 @@ export default function DealDetailPage() {
   }, [authLoading, tokens, dealId, router]);
 
   async function fetchDeal(silent = false) {
-    if (!tokens) return;
+    if (!tokens) return null;
     try {
       if (!silent) setIsLoading(true);
       const res = await api.getDeal(dealId, tokens.access_token);
       setDeal(res.deal);
       if (!silent) setLoadError(null);
+      return res.deal;
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to load deal";
       if (!silent) setLoadError(message);
       else setActionError(message);
+      return null;
     } finally {
       if (!silent) setIsLoading(false);
     }
   }
 
   async function fetchMilestones() {
-    if (!tokens) return;
+    if (!tokens) return [];
     try {
       const res = await api.listMilestones(dealId, tokens.access_token);
       setMilestones(res.milestones);
+      return res.milestones;
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Failed to load milestones",
       );
+      return [];
     }
   }
 
@@ -420,6 +424,57 @@ export default function DealDetailPage() {
     }
   }
 
+  async function handleCheckReviewStatus() {
+    if (!tokens) return;
+    const reviewIds = milestones
+      .filter((m) => ["disputed", "rejected"].includes(m.status))
+      .map((m) => m.id);
+    setActionError(null);
+    setNotice(null);
+    setActionLoading("check review status");
+    try {
+      const [nextDeal, nextMilestones] = await Promise.all([
+        fetchDeal(true),
+        fetchMilestones(),
+      ]);
+      await fetchArtifacts();
+      const reviewed = nextMilestones.filter((m) => reviewIds.includes(m.id));
+      const refunded = reviewed.filter((m) => m.status === "refunded");
+      const released = reviewed.filter((m) => m.status === "released");
+      const pending = reviewed.filter((m) =>
+        ["disputed", "rejected"].includes(m.status),
+      );
+      const label = (m: { order: number }) => `M${m.order}`;
+      if (refunded.length > 0) {
+        setNotice(
+          `Independent review refunded ${refunded.map(label).join(", ")}. No payout was sent to the freelancer.`,
+        );
+      } else if (released.length > 0) {
+        setNotice(
+          `Independent review released ${released.map(label).join(", ")} and paid the freelancer.`,
+        );
+      } else if (pending.length > 0) {
+        setNotice(
+          `Independent review is still pending for ${pending.map(label).join(", ")}.`,
+        );
+      } else if (nextDeal?.status === "refunded") {
+        setNotice("Independent review refunded this deal. No payout was sent to the freelancer.");
+      } else if (nextDeal?.status === "released") {
+        setNotice("Independent review released the deal and paid the freelancer.");
+      } else {
+        setNotice("Independent review status updated. Check the milestone list for details.");
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Failed to check independent review status",
+      );
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
   async function handleRefreshStatus() {
     if (!tokens) return;
     setActionError(null);
@@ -530,6 +585,30 @@ export default function DealDetailPage() {
   const hasSubmittedMilestone = milestones.some((milestone) =>
     ["work_submitted", "completed"].includes(milestone.status),
   );
+  const releasedMilestones = milestones.filter(
+    (milestone) => milestone.status === "released",
+  );
+  const refundedMilestones = milestones.filter(
+    (milestone) => milestone.status === "refunded",
+  );
+  const reviewMilestones = milestones.filter((milestone) =>
+    ["disputed", "rejected"].includes(milestone.status),
+  );
+  const displayMilestone =
+    milestones.find((milestone) =>
+      [
+        "awaiting_payment",
+        "funded",
+        "in_progress",
+        "work_submitted",
+        "completed",
+        "disputed",
+        "rejected",
+      ].includes(milestone.status),
+    ) ?? milestones[milestones.length - 1];
+  const milestoneLabel = displayMilestone
+    ? `M${displayMilestone.order}${displayMilestone.title ? ` — ${displayMilestone.title}` : ""}`
+    : null;
   const effectiveEscrowStatus: DealStatus =
     milestones.length > 0
       ? openWorkMilestone && !hasSubmittedMilestone
@@ -542,14 +621,17 @@ export default function DealDetailPage() {
     effectiveEscrowStatus,
   );
   const publicDealHref = `/public/deals/${deal.share_token}`;
+  const milestoneHoldPrefix = displayMilestone
+    ? `${milestoneLabel} (${formatCurrency(displayMilestone.amount_sats)}) `
+    : "";
   const escrowMessage =
     effectiveEscrowStatus === "locked"
       ? isClient
-        ? "Funds held in Lightning escrow. Ganji verified the hold."
-        : "Funds held in Lightning escrow. Ganji verified the hold; attach deliverables and submit work when ready."
+        ? `${milestoneHoldPrefix}held in Lightning escrow. Ganji verified the hold.`
+        : `${milestoneHoldPrefix}held in Lightning escrow. Ganji verified the hold; attach deliverables and submit work when ready.`
       : effectiveEscrowStatus === "work_submitted"
-        ? "Work submitted. Funds remain held in escrow while the client reviews and approves payout."
-        : "Work under review. Funds remain held in escrow while the client decides.";
+        ? `${milestoneHoldPrefix}work submitted. Funds remain held in escrow while you review and approve payout.`
+        : `${milestoneHoldPrefix}work under review. Funds remain held in escrow while the client decides.`;
   const canRotateLink = isFreelancer;
   const canUpdatePayeeInvoice =
     isFreelancer && deal.status !== "released" && deal.status !== "refunded";
@@ -665,11 +747,20 @@ export default function DealDetailPage() {
                 </h2>
                 <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                   <div>
-                    <dt className="text-ink-500">Amount</dt>
+                    <dt className="text-ink-500">Total amount</dt>
                     <dd className="font-mono text-lg font-medium text-ink-100 mono-tabular">
                       {formatCurrency(deal.amount_sats)}
                     </dd>
                   </div>
+                  {displayMilestone && (
+                    <div>
+                      <dt className="text-ink-500">Current milestone</dt>
+                      <dd className="font-mono text-lg font-medium text-ink-100 mono-tabular">
+                        {milestoneLabel} —{" "}
+                        {formatCurrency(displayMilestone.amount_sats)}
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="text-ink-500">Source Platform</dt>
                     <dd className="text-ink-300 font-mono">
@@ -982,6 +1073,17 @@ export default function DealDetailPage() {
                         )}
                       </>
                     )}
+                    {(reviewMilestones.length > 0 ||
+                      deal.status === "disputed") && (
+                      <Button
+                        variant="outline"
+                        onClick={handleCheckReviewStatus}
+                        disabled={!!actionLoading}
+                        isLoading={actionLoading === "check review status"}
+                      >
+                        Check Review Status
+                      </Button>
+                    )}
                     {deal.status !== "released" &&
                       deal.status !== "refunded" &&
                       hasExitableMilestone && (
@@ -994,7 +1096,37 @@ export default function DealDetailPage() {
                           Exit Deal
                         </Button>
                       )}
-                    {deal.status === "released" && (
+                    {releasedMilestones.length > 0 && (
+                      <span className="flex items-center px-3 py-2 text-sm text-green-400 bg-green-600/10 rounded-lg border border-green-600/30">
+                        <StatusIcon status="released" /> Released —{" "}
+                        {releasedMilestones
+                          .map(
+                            (m) =>
+                              `M${m.order} (${formatCurrency(m.amount_sats)})`,
+                          )
+                          .join(", ")}{" "}
+                        paid to your invoice
+                      </span>
+                    )}
+                    {reviewMilestones.length > 0 && (
+                      <span className="flex items-center px-3 py-2 text-sm text-yellow-400 bg-yellow-600/10 rounded-lg border border-yellow-600/30">
+                        <StatusIcon status="disputed" />{" "}
+                        {reviewMilestones
+                          .map((m) => `M${m.order}`)
+                          .join(", ")}{" "}
+                        under independent review
+                      </span>
+                    )}
+                    {refundedMilestones.length > 0 && (
+                      <span className="flex items-center px-3 py-2 text-sm text-gray-400 bg-gray-600/10 rounded-lg border border-gray-600/30">
+                        <StatusIcon status="refunded" /> Refunded —{" "}
+                        {refundedMilestones
+                          .map((m) => `M${m.order}`)
+                          .join(", ")}{" "}
+                        cancelled; no payout
+                      </span>
+                    )}
+                    {milestones.length === 0 && deal.status === "released" && (
                       <span className="flex items-center px-3 py-2 text-sm text-green-400 bg-green-600/10 rounded-lg border border-green-600/30">
                         <StatusIcon status="released" /> Released —{" "}
                         {formatCurrency(deal.amount_sats)} paid to your invoice
@@ -1153,22 +1285,63 @@ export default function DealDetailPage() {
                         Clear Failed Payout
                       </Button>
                     )}
-                    {deal.status === "released" && (
+                    {releasedMilestones.length > 0 && (
+                      <span className="flex items-center px-3 py-2 text-sm text-green-400 bg-green-600/10 rounded-lg border border-green-600/30">
+                        <StatusIcon status="released" /> Released —{" "}
+                        {releasedMilestones
+                          .map(
+                            (m) =>
+                              `M${m.order} (${formatCurrency(m.amount_sats)})`,
+                          )
+                          .join(", ")}{" "}
+                        paid to the freelancer
+                      </span>
+                    )}
+                    {reviewMilestones.length > 0 && (
+                      <span className="flex items-center px-3 py-2 text-sm text-yellow-400 bg-yellow-600/10 rounded-lg border border-yellow-600/30">
+                        <StatusIcon status="disputed" />{" "}
+                        {reviewMilestones
+                          .map((m) => `M${m.order}`)
+                          .join(", ")}{" "}
+                        rejected — held for independent review
+                      </span>
+                    )}
+                    {refundedMilestones.length > 0 && (
+                      <span className="flex items-center px-3 py-2 text-sm text-gray-400 bg-gray-600/10 rounded-lg border border-gray-600/30">
+                        <StatusIcon status="refunded" /> Refunded —{" "}
+                        {refundedMilestones
+                          .map((m) => `M${m.order}`)
+                          .join(", ")}{" "}
+                        escrow cancelled; no payout to the freelancer
+                      </span>
+                    )}
+                    {milestones.length === 0 && deal.status === "released" && (
                       <span className="flex items-center px-3 py-2 text-sm text-green-400 bg-green-600/10 rounded-lg border border-green-600/30">
                         <StatusIcon status="released" /> Payment confirmed to
                         the freelancer
                       </span>
                     )}
-                    {deal.status === "disputed" && (
+                    {milestones.length === 0 && deal.status === "disputed" && (
                       <span className="flex items-center px-3 py-2 text-sm text-yellow-400 bg-yellow-600/10 rounded-lg border border-yellow-600/30">
                         <StatusIcon status="disputed" /> Submitted work rejected
                         — held for operator review
                       </span>
                     )}
-                    {deal.status === "refunded" && (
+                    {milestones.length === 0 && deal.status === "refunded" && (
                       <span className="flex items-center px-3 py-2 text-sm text-gray-400 bg-gray-600/10 rounded-lg border border-gray-600/30">
                         <StatusIcon status="refunded" /> Escrow refunded
                       </span>
+                    )}
+                    {(reviewMilestones.length > 0 ||
+                      deal.status === "disputed") && (
+                      <Button
+                        variant="outline"
+                        onClick={handleCheckReviewStatus}
+                        disabled={!!actionLoading}
+                        isLoading={actionLoading === "check review status"}
+                      >
+                        Check Review Status
+                      </Button>
                     )}
                     {deal.status !== "released" &&
                       deal.status !== "refunded" && (
