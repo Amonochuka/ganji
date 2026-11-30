@@ -109,9 +109,9 @@ func (r *Repository) UpdateMilestoneStatus(ctx context.Context, milestoneID stri
 func (r *Repository) UpdateMilestoneStatusIfCurrent(ctx context.Context, milestoneID string, expected, status MilestoneStatus) (bool, error) {
 	result, err := r.q.ExecContext(ctx, `
 		UPDATE milestones
-		SET status = $1,
-		    completed_at = CASE WHEN $1 IN ('released','refunded','exited') THEN COALESCE(completed_at, NOW()) ELSE completed_at END
-		WHERE id = $2 AND status = $3;`, status, milestoneID, expected)
+		SET status = $1::milestone_status,
+		    completed_at = CASE WHEN $1::text IN ('released','refunded','exited') THEN COALESCE(completed_at, NOW()) ELSE completed_at END
+		WHERE id = $2 AND status = $3::milestone_status;`, status, milestoneID, expected)
 	if err != nil {
 		return false, fmt.Errorf("repository: update milestone status if current: %w", err)
 	}
