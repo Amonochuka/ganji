@@ -164,6 +164,28 @@ verification. Without the Es LND checker the deal stays `awaiting_payment`.
    - URL: `https://your-ngrok-url/webhooks/lnbits`
    - Secret: generate random string → put in `LNBITS_WEBHOOK_SECRET`
 
+### Callback URL Rules (LNbits v1)
+
+LNbits validates the webhook URL origin against `lnbits_callback_url_rules`
+before creating a hold invoice. The default only accepts public-looking
+hostnames, so local `http://localhost:8080/webhooks/lnbits` callbacks are
+rejected with `Callback URL origin ... is not allowed`.
+
+For local regtest, set the rule to:
+
+```text
+https?://localhost(:[0-9]+)?
+```
+
+Important: `LNBITS_CALLBACK_URL_RULES` in Compose seeds this value on first
+install, but LNbits stores admin settings in its DB and reloads them at
+startup. Persist the rule in the LNbits Admin UI (or
+`PATCH /admin/api/v1/settings`) after changing it. Keep
+`lnbits_callback_allow_private_ips=false`.
+
+In production, replace the rule with the exact HTTPS backend origin, e.g.
+`https://ganji.example.com`; do not allow localhost, private IPs, or wildcards.
+
 ---
 
 ## Payee Invoice (Freelancer Payout)

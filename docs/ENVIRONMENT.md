@@ -69,6 +69,14 @@ Then use `DATABASE_URL=postgres://postgres:postgres@localhost:5432/ganji?sslmode
 | `NEXT_PUBLIC_WS_URL` | WebSocket URL for real-time updates (not built yet) |
 | `GANJI_ALLOWED_DEV_ORIGINS` | Comma-separated LAN hostnames/IPs allowed to request Next.js dev resources; `npm run dev:lan` sets this automatically. This does not set `NEXT_PUBLIC_API_URL`. |
 
+## LNbits (local Compose)
+
+| Variable | Description |
+|---|---|
+| `LNBITS_CALLBACK_URL_RULES` | Comma-separated regexes for allowed webhook/callback URL origins. Local fallback is `https?://localhost(:[0-9]+)?`; production should be the HTTPS backend origin only. This is a first-install bootstrap: LNbits DB admin settings override env at startup, so persist changes in the LNbits Admin UI or `PATCH /admin/api/v1/settings`. |
+
+`lnbits-docker-compose.yml` uses `${LNBITS_CALLBACK_URL_RULES:-https?://localhost(:[0-9]+)?}` so no LAN IP is hardcoded and each machine can override it. Keep `lnbits_callback_allow_private_ips=false`.
+
 ## Notes
 
 - **For Lightning testing**: Run LNbits against the Es LND regtest node — do not point dev environments at mainnet.

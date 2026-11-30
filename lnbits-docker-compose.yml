@@ -13,6 +13,7 @@ services:
       - LNBITS_DATA_FOLDER=/data
       - LNBITS_RESERVE_FEE_MIN=0
       - LNBITS_RESERVE_FEE_PERCENT=0
+      - LNBITS_CALLBACK_URL_RULES=${LNBITS_CALLBACK_URL_RULES:-https?://localhost(:[0-9]+)?}
     volumes:
       - lnbits-data:/data
       - ${HOME}/.polar/networks/3/volumes/lnd/Es/tls.cert:/certs/tls.cert:ro
@@ -36,6 +37,7 @@ services:
       - LNBITS_DATA_FOLDER=/data
       - LNBITS_RESERVE_FEE_MIN=0
       - LNBITS_RESERVE_FEE_PERCENT=0
+      - LNBITS_CALLBACK_URL_RULES=${LNBITS_CALLBACK_URL_RULES:-https?://localhost(:[0-9]+)?}
     volumes:
       - lnbits-client-data:/data
       - ${HOME}/.polar/networks/3/volumes/lnd/Cl/tls.cert:/certs/tls.cert:ro
@@ -57,6 +59,7 @@ services:
       - LNBITS_DATA_FOLDER=/data
       - LNBITS_RESERVE_FEE_MIN=0
       - LNBITS_RESERVE_FEE_PERCENT=0
+      - LNBITS_CALLBACK_URL_RULES=${LNBITS_CALLBACK_URL_RULES:-https?://localhost(:[0-9]+)?}
     volumes:
       - lnbits-freelancer-data:/data
       - ${HOME}/.polar/networks/3/volumes/lnd/Fre/tls.cert:/certs/tls.cert:ro
