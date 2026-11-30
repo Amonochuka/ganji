@@ -656,7 +656,7 @@ func TestSubmitWorkAsFreelancer(t *testing.T) {
 
 	service := newTestService(repo)
 
-	updated, err := service.SubmitWork(context.Background(), "freelancer-1", deal.ID)
+	updated, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, "")
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -672,7 +672,7 @@ func TestSubmitWorkRequiresArtifact(t *testing.T) {
 
 	service := newTestService(repo)
 
-	_, err := service.SubmitWork(context.Background(), "freelancer-1", deal.ID)
+	_, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, "")
 	if !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
@@ -685,7 +685,7 @@ func TestSubmitWorkRejectsNonOwner(t *testing.T) {
 
 	service := newTestService(repo)
 
-	_, err := service.SubmitWork(context.Background(), "someone-else", deal.ID)
+	_, err := service.SubmitMilestoneWork(context.Background(), "someone-else", deal.ID, "")
 	if !errors.Is(err, ErrForbidden) {
 		t.Fatalf("expected ErrForbidden, got %v", err)
 	}
@@ -699,7 +699,7 @@ func TestSubmitWorkRequiresFundedDeal(t *testing.T) {
 
 	service := newTestService(repo)
 
-	if _, err := service.SubmitWork(context.Background(), "freelancer-1", deal.ID); !errors.Is(err, ErrInvalidTransition) {
+	if _, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, ""); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("expected unfunded deal to reject submit, got %v", err)
 	}
 	if deal.Status != StatusAwaitingPayment {
@@ -715,7 +715,7 @@ func TestSubmitWorkRejectsInvalidTransition(t *testing.T) {
 
 	service := newTestService(repo)
 
-	_, err := service.SubmitWork(context.Background(), "freelancer-1", deal.ID)
+	_, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, "")
 	if !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("expected ErrInvalidTransition, got %v", err)
 	}
@@ -817,229 +817,6 @@ func newLNbitsClient(t *testing.T, handler http.HandlerFunc) *lnbits.Client {
 	})
 }
 
-func TestApproveDealAsClient(t *testing.T) {
-	repo := newFakeDealRepo()
-	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
-	deal.Status = StatusReviewing
-	for _, m := range repo.milestones {
-		if m.DealID == deal.ID {
-			m.Status = MilestoneWorkSubmitted
-		}
-	}
-
-	var settled, paidOut bool
-
-	service := NewService(repo, newLNbitsClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/payments/settle":
-			var req lnbits.SettleHoldRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Fatalf("decode settle body: %v", err)
-			}
-			if req.Preimage != "aa" {
-				t.Errorf("expected stored preimage, got %q", req.Preimage)
-			}
-			settled = true
-			_, _ = w.Write([]byte(`{"ok":true,"checking_id":"bb"}`))
-		case "/api/v1/payments":
-			var req map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Fatalf("decode pay body: %v", err)
-			}
-			if req["out"] != true || req["bolt11"] != "lnbc5000payee" {
-				t.Errorf("unexpected payout request: %v", req)
-			}
-			paidOut = true
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"payment_hash":"o1","checking_id":"oc1"}`))
-		default:
-			t.Errorf("unexpected path %s", r.URL.Path)
-		}
-	}))
-
-	updated, err := service.ApproveDeal(context.Background(), "client@example.com", deal.ID)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-
-	if updated.Status != StatusReleased {
-		t.Fatalf("expected status released, got %s", updated.Status)
-	}
-	if !settled {
-		t.Error("expected the hold to be settled")
-	}
-	if !paidOut {
-		t.Error("expected the freelancer to be paid out")
-	}
-}
-
-func TestApproveDealDirectlyFromSubmission(t *testing.T) {
-	repo := newFakeDealRepo()
-	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
-	deal.Status = StatusWorkSubmitted
-	for _, m := range repo.milestones {
-		if m.DealID == deal.ID {
-			m.Status = MilestoneWorkSubmitted
-		}
-	}
-
-	service := NewService(repo, newLNbitsClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true,"checking_id":"bb"}`))
-	}))
-
-	updated, err := service.ApproveDeal(context.Background(), "client@example.com", deal.ID)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-
-	if updated.Status != StatusReleased {
-		t.Fatalf("expected status released, got %s", updated.Status)
-	}
-}
-
-func TestApproveDealRejectsFreelancer(t *testing.T) {
-	repo := newFakeDealRepo()
-	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
-	deal.Status = StatusReviewing
-
-	service := newTestService(repo)
-
-	_, err := service.ApproveDeal(context.Background(), "freelancer-1@example.com", deal.ID)
-	if !errors.Is(err, ErrForbidden) {
-		t.Fatalf("expected ErrForbidden, got %v", err)
-	}
-}
-
-func TestApproveDealRejectsPrePayment(t *testing.T) {
-	repo := newFakeDealRepo()
-	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
-	deal.Status = StatusAwaitingPayment
-
-	service := newTestService(repo)
-
-	_, err := service.ApproveDeal(context.Background(), "client@example.com", deal.ID)
-	if !errors.Is(err, ErrInvalidTransition) {
-		t.Fatalf("expected ErrInvalidTransition, got %v", err)
-	}
-}
-
-func TestApproveDealSettlesAlreadySettledHoldIdempotently(t *testing.T) {
-	// Simulates a retry after a previous approve settled the hold but
-	// crashed before the DB update: LNbits refuses the second settle but
-	// reports the payment as SETTLED, so approve should still pay out.
-	repo := newFakeDealRepo()
-	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
-	for _, m := range repo.milestones {
-		if m.DealID == deal.ID {
-			m.Status = MilestoneWorkSubmitted
-		}
-	}
-	deal.Status = StatusWorkSubmitted
-
-	var paidOut bool
-
-	service := NewService(repo, newLNbitsClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/payments/settle":
-			_, _ = w.Write([]byte(`{"ok":false,"checking_id":"bb","error_message":"payment already settled"}`))
-		case "/api/v1/payments":
-			paidOut = true
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"payment_hash":"o1","checking_id":"oc1"}`))
-		case "/api/v1/payments/bb", "/api/v1/payments/chk-deal-1-m1":
-			id := strings.TrimPrefix(r.URL.Path, "/api/v1/payments/")
-			_, _ = w.Write([]byte(`{"paid":true,"details":{"checking_id":"` + id + `","status":"SETTLED"}}`))
-		default:
-			t.Errorf("unexpected path %s", r.URL.Path)
-		}
-	}))
-
-	updated, err := service.ApproveDeal(context.Background(), "client@example.com", deal.ID)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-
-	if updated.Status != StatusReleased {
-		t.Fatalf("expected status released, got %s", updated.Status)
-	}
-	if !paidOut {
-		t.Error("expected the freelancer to be paid out")
-	}
-}
-
-func TestApproveDealAcceptsLowercaseSuccessHoldStatus(t *testing.T) {
-	repo := newFakeDealRepo()
-	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
-	for _, m := range repo.milestones {
-		if m.DealID == deal.ID {
-			m.Status = MilestoneWorkSubmitted
-		}
-	}
-	deal.Status = StatusWorkSubmitted
-
-	var paidOut bool
-
-	service := NewService(repo, newLNbitsClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/payments/settle":
-			_, _ = w.Write([]byte(`[false,null,null,"payment already settled",null,null]`))
-		case "/api/v1/payments":
-			paidOut = true
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"payment_hash":"o1","checking_id":"oc1"}`))
-		case "/api/v1/payments/bb", "/api/v1/payments/chk-deal-1-m1":
-			id := strings.TrimPrefix(r.URL.Path, "/api/v1/payments/")
-			_, _ = w.Write([]byte(`{"paid":true,"details":{"checking_id":"` + id + `","status":"success"}}`))
-		default:
-			t.Errorf("unexpected path %s", r.URL.Path)
-		}
-	}))
-
-	updated, err := service.ApproveDeal(context.Background(), "client@example.com", deal.ID)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if updated.Status != StatusReleased {
-		t.Fatalf("expected status released, got %s", updated.Status)
-	}
-	if !paidOut {
-		t.Error("expected the freelancer to be paid out")
-	}
-}
-
-func TestApproveDealRefusesPayoutUnlessSettled(t *testing.T) {
-	// LNbits refuses to settle and reports the hold as still held: the sats
-	// must NOT be forwarded, and the deal must not be released.
-	repo := newFakeDealRepo()
-	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
-	deal.Status = StatusWorkSubmitted
-
-	service := NewService(repo, newLNbitsClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/payments/settle":
-			_, _ = w.Write([]byte(`{"ok":false,"checking_id":"bb","error_message":"invoice not held"}`))
-		case "/api/v1/payments/bb":
-			_, _ = w.Write([]byte(`{"paid":false,"details":{"checking_id":"bb","status":"UNPAID"}}`))
-		default:
-			t.Errorf("unexpected path %s — payout must not be attempted", r.URL.Path)
-		}
-	}))
-
-	_, err := service.ApproveDeal(context.Background(), "client@example.com", deal.ID)
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-
-	if repo.deals[deal.ID].Status == StatusReleased {
-		t.Fatal("expected the deal not to be released")
-	}
-}
-
 func TestDisputeDealRaisesDisputeAndFreezesFunds(t *testing.T) {
 	// Disputing must NOT move money: the deal enters the disputed arbitration
 	// state with the client's written reason, and LNbits is never touched.
@@ -1117,47 +894,6 @@ func TestDisputeDealRejectsInvalidTransition(t *testing.T) {
 		if _, err := service.DisputeDeal(context.Background(), "client@example.com", deal.ID, "not good"); !errors.Is(err, ErrInvalidTransition) {
 			t.Fatalf("expected ErrInvalidTransition for %s, got %v", status, err)
 		}
-	}
-}
-
-func TestApproveAfterDisputeReleasesEscrow(t *testing.T) {
-	// A client who raised a dispute can still change their mind and approve:
-	// the hold settles, the freelancer is paid, and the deal is released.
-	repo := newFakeDealRepo()
-	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
-	for _, m := range repo.milestones {
-		if m.DealID == deal.ID {
-			m.Status = MilestoneWorkSubmitted
-		}
-	}
-	deal.Status = StatusDisputed
-
-	var settled, paidOut bool
-
-	service := NewService(repo, newLNbitsClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/payments/settle":
-			settled = true
-			_, _ = w.Write([]byte(`{"ok":true,"checking_id":"bb"}`))
-		case "/api/v1/payments":
-			paidOut = true
-			_, _ = w.Write([]byte(`{"ok":true,"checking_id":"bb","payment_hash":"cc"}`))
-		default:
-			t.Errorf("unexpected path %s", r.URL.Path)
-		}
-	}))
-
-	updated, err := service.ApproveDeal(context.Background(), "client@example.com", deal.ID)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-
-	if updated.Status != StatusReleased {
-		t.Fatalf("expected status released, got %s", updated.Status)
-	}
-	if !settled || !paidOut {
-		t.Error("expected settle and payout to run")
 	}
 }
 
@@ -1914,7 +1650,7 @@ func TestGenerateInvoiceWrapsLinkedWalletFailure(t *testing.T) {
 	defer wallet.Close()
 
 	service := newTestService(newFakeDealRepo())
-	_, err := service.GenerateInvoice(context.Background(), wallet.URL, "bad-key", 1500, "payout")
+	_, err := service.GenerateInvoiceWithExpiry(context.Background(), wallet.URL, "bad-key", 1500, "payout", 0)
 	if !errors.Is(err, ErrWalletInvoiceFailed) {
 		t.Fatalf("expected ErrWalletInvoiceFailed, got %v", err)
 	}
@@ -1940,7 +1676,7 @@ func TestUpdatePayeeInvoiceUpdatesOpenMilestones(t *testing.T) {
 	repo.milestones["ms-done"] = &Milestone{ID: "ms-done", DealID: "deal-1", Status: MilestoneReleased, AmountSats: 889, PayeeInvoice: "paid-invoice"}
 	service := NewService(repo, lnbits.NewClient(lnbits.Config{URL: decode.URL, APIKey: "key"}))
 
-	if _, err := service.UpdatePayeeInvoice(context.Background(), "f1", "deal-1", "lnbc889"); err != nil {
+	if _, err := service.UpdateMilestonePayeeInvoice(context.Background(), "f1", "deal-1", "", "lnbc889"); err != nil {
 		t.Fatalf("expected payee invoice update to succeed, got %v", err)
 	}
 	if repo.deals["deal-1"].PayeeInvoice != "lnbc889" {
@@ -1972,7 +1708,7 @@ func TestUpdatePayeeInvoiceRepairsMilestonesWhenDealInvoiceAlreadyMatches(t *tes
 	repo.milestones["ms-1"] = &Milestone{ID: "ms-1", DealID: "deal-1", Status: MilestoneWorkSubmitted, AmountSats: 889, PayeeInvoice: "old-invoice"}
 	service := NewService(repo, lnbits.NewClient(lnbits.Config{URL: decode.URL, APIKey: "key"}))
 
-	if _, err := service.UpdatePayeeInvoice(context.Background(), "f1", "deal-1", "lnbc889"); err != nil {
+	if _, err := service.UpdateMilestonePayeeInvoice(context.Background(), "f1", "deal-1", "", "lnbc889"); err != nil {
 		t.Fatalf("expected payee invoice update to succeed, got %v", err)
 	}
 	if repo.milestones["ms-1"].PayeeInvoice != "lnbc889" {

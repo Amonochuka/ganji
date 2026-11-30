@@ -147,13 +147,6 @@ export default function PublicDealPage() {
     }
   }
 
-  async function handleApprove() {
-    await runAction("approve", async () => {
-      const res = await api.publicApproveDeal(shareToken, requireClientToken());
-      setDeal(res.deal);
-    });
-  }
-
   async function handleResetPayout(milestoneId?: string) {
     const message = milestoneId
       ? "Clear the failed payout attempt for this milestone? This only removes the internal attempt marker. It does not move funds, settle escrow, or change the milestone status. Continue only after confirming the freelancer was not paid."
@@ -299,7 +292,6 @@ export default function PublicDealPage() {
       (ms) =>
         !["released", "refunded", "exited", "disputed"].includes(ms.status),
     );
-  const canApproveDeal = deal.status === "work_submitted" || deal.status === "reviewing";
   const fundsHeld = ["locked", "work_submitted", "reviewing"].includes(deal.status);
   const canResetDealPayout = !!deal.payout_reset_available;
   const activeMilestone =
@@ -503,11 +495,6 @@ export default function PublicDealPage() {
                   </div>
                 )}
 
-                {clientAuthorized && canApproveDeal && !hasMilestones && !canResetDealPayout && (
-                  <Button size="lg" className="w-full py-3.5" onClick={handleApprove} isLoading={actionLoading === "approve"}>
-                    Approve & Release Payment
-                  </Button>
-                )}
               </div>
             )}
 

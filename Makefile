@@ -190,8 +190,10 @@ _test-cycle-steps:
 	curl -s -X POST $$BASE/deals/$$DEAL_ID/submit \
 		-H "Authorization: Bearer $$FREELANCER_TOKEN" | jq .; \
 	echo ""; \
-	echo "▶ Step 8: Client approves (releases escrow)"; \
-	curl -s -X POST $$BASE/deals/$$DEAL_ID/approve \
+	echo "▶ Step 8: Client accepts the submitted milestone (releases escrow)"; \
+	MILESTONE_ID=$$(curl -s $$BASE/public/deals/$$SHARE_TOKEN/milestones | jq -r '.milestones[] | select(.status == "work_submitted" or .status == "completed") | .id' | head -n1); \
+	[ -n "$$MILESTONE_ID" ] || (echo "✗ No milestone awaiting acceptance"; exit 1); \
+	curl -s -X POST $$BASE/public/deals/$$SHARE_TOKEN/milestones/$$MILESTONE_ID/accept-next \
 		-H "Authorization: Bearer $$CLIENT_TOKEN" | jq .; \
 	echo ""; \
 	echo "▶ Step 9: Verify final deal state"; \
@@ -207,7 +209,7 @@ _test-cycle-steps:
 .PHONY: test-cycle-auto
 test-cycle-auto: check-env backend-test-deals ## Run automated unit tests for LNbits cycle
 	@echo "Running automated deal service tests..."
-	cd $(BACKEND_DIR) && go test -v -run "TestCreateDeal|TestSubmitWork|TestApproveDeal|TestDisputeDeal|TestResolveDispute|TestSweep|TestPayeeInvoiceRotation|TestCheckPayment" ./internal/deals/...
+	cd $(BACKEND_DIR) && go test -v -run "TestCreateDeal|TestSubmitWork|TestDisputeDeal|TestResolveDispute|TestSweep|TestPayeeInvoiceRotation|TestCheckPayment" ./internal/deals/...
 
 # ─── Frontend ───────────────────────────────────────────────────────────────
 

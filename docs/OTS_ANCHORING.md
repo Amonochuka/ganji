@@ -108,14 +108,14 @@ needed; the schema is not yet in production):
 | Column | Meaning |
 |---|---|
 | `hash` | The permanent hash: `sha256(artifact file bytes)` as hex |
-| `verified_at` | When the deal was approved (the CV's "release time") |
+| `verified_at` | When the deal was released (the CV's "release time") |
 | `ots_proof` | The full `.ots` receipt file (tiny, a few KB) |
 | `ots_submitted_at` | When Ganji first mailed the fingerprint to the notary |
 | `ots_confirmed_at` | When the worker saw the receipt become Bitcoin-confirmed |
 
-### Step 1 — Approving a deal "releases" the CV entries
+### Step 1 — Accepting the final milestone "releases" the CV entries
 
-`backend/internal/deals/service.go` — the approve path calls
+`backend/internal/deals/service_milestone_release.go` — the release path calls
 `s.cv.AnchorReleasedDeal(freelancerID, dealID)`. The two services are glued
 together in `backend/cmd/api/router.go` via `deals.WithCVAnchorer(cvService)`.
 

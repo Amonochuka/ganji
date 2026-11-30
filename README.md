@@ -61,8 +61,8 @@ Each package's purpose is documented in [`docs/ARCHITECTURE.md`](./docs/ARCHITEC
 | `/signup` | Signup | Registration with validation |
 | `/dashboard` | Dashboard | Authenticated deal list with status cards, empty state, create CTA |
 | `/deals/new` | Create Deal | Form: title, amount (sats), platform dropdown, client email, payee invoice (lnbc) |
-| `/deals/[id]` | Deal Detail | Full view, timeline, actions (submit/dispute/rotate/approve), share link, verification |
-| `/public/deals/[shareToken]` | Public Deal | Client-facing: invoice to pay, approve flow (no account needed) |
+| `/deals/[id]` | Deal Detail | Full view, timeline, actions (submit/dispute/rotate/accept-next), share link, verification |
+| `/public/deals/[shareToken]` | Public Deal | Client-facing: invoice to pay, review/accept flow (sign-in required for money actions) |
 | `/settings` | Settings | Profile, default payee invoice, password |
 | `/cv/[slug]` | Live CV | Public verified work and trust score |
 | `/cv/[slug]/verify/[entryId]` | Verify Entry | Work hash and OpenTimestamps verification |
@@ -119,7 +119,7 @@ A home renovation deal could look like this:
 3. Milestone 1: "Demo + site prep".
    - Contractor uploads 3–5 photos of the site before/after
    - A short note records the exact work done
-   - Client approves after reviewing the evidence
+   - Client accepts after reviewing the evidence
 4. Milestone 2: "Plumbing + electrical rough-in".
    - Photos + invoice/proof of materials
    - Funds unlock only after client accepts the checkpoint

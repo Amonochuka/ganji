@@ -15,8 +15,8 @@
 | **Signup** | `/signup` | Registration with validation, preserves `next` and `role`, redirects to dashboard or return path | `POST /auth/signup` |
 | **Dashboard** | `/dashboard` | Role-aware deal list (`?role=client|freelancer`) with status cards, empty state, and freelancer-only create CTA | `GET /deals` |
 | **Create Deal** | `/deals/new` | Form: title, amount (sats), platform dropdown, client email, payee invoice (lnbc); every deal sends a dated milestone; milestone mode: add milestones (title, sats, work start/due dates) and generate one exact-amount payout invoice per milestone, each expiring at its own due date | `POST /deals` (with `milestones[]`), `POST /deals/wallet/invoice` |
-| **Deal Detail** | `/deals/[id]` | Role-aware deal view: freelancer gets funding/submission/invoice/share-link controls; client gets **Check for Submitted Work**, **Check Escrow Status** (verify holds and refresh status), approve/reject/reset/exit controls, and no `awaiting_payment` card; deliverables, milestones, and stage-specific payment/escrow status remain visible | `GET /deals/:id`, `GET /deals/:id/payment`, `GET /public/deals/:shareToken`, submit/share/approve/exit, public client approve/reject/reset, artifact and milestone endpoints |
-| **Public Deal** | `frontend/src/app/public/deals/[shareToken]/page.tsx` | Client-facing view: fund buttons on the deal and each milestone using a linked wallet, invoice to pay, approve/reset/accept/reject/exit actions wired to public endpoints; `locked` shown as "Funds Held" | `GET /public/deals/:shareToken`, `POST /public/deals/:shareToken/fund`, `POST /public/deals/:shareToken/approve`, `POST /public/deals/:shareToken/payout/reset`, public milestone actions |
+| **Deal Detail** | `/deals/[id]` | Role-aware deal view: freelancer gets funding/submission/invoice/share-link controls; client gets **Check for Submitted Work**, **Check Escrow Status** (verify holds and refresh status), milestone accept/reject/reset/exit controls, and no `awaiting_payment` card; deliverables, milestones, and stage-specific payment/escrow status remain visible | `GET /deals/:id`, `GET /deals/:id/payment`, `GET /public/deals/:shareToken`, submit/share/exit, public client accept/reject/reset, artifact and milestone endpoints |
+| **Public Deal** | `frontend/src/app/public/deals/[shareToken]/page.tsx` | Client-facing view: fund buttons on the deal and each milestone using a linked wallet, invoice to pay, reset/accept/reject/exit actions wired to public endpoints; `locked` shown as "Funds Held" | `GET /public/deals/:shareToken`, `POST /public/deals/:shareToken/fund`, `POST /public/deals/:shareToken/payout/reset`, public milestone actions |
 
 ---
 
@@ -31,7 +31,7 @@
 | `AuthShell` | `components/auth/auth-shell.tsx` | Centered auth card with vault-seam styling |
 | `DealCard` | `components/deals/deal-card.tsx` | Dashboard deal row with status badge, amount, client, role badge, and freelancer-only copy share link |
 | `DealDetailPage` | `app/deals/[dealId]/page.tsx` | Authed deal view with artifact deliverables panel and synthetic single-step milestone |
-| `PublicDealPage` | `app/public/deals/[shareToken]/page.tsx` | Client fund/approve link with linked-wallet fund buttons and synthetic single-step milestone |
+| `PublicDealPage` | `app/public/deals/[shareToken]/page.tsx` | Client fund/review link with linked-wallet fund buttons and synthetic single-step milestone |
 | `StatusIcon` | `components/ui/status-icon.tsx` | Inline SVG icons per status (including "Funds Held" for `locked`); no emoji status map |
 | `WalletLinkDialog` | `components/deals/wallet-link-dialog.tsx` | Shared LNbits URL/key prompt used by client funding and freelancer payout invoice generation |
 | `format.ts` | `lib/utils/format.ts` | Currency (sats → ₿/k sats), relative time |
@@ -54,7 +54,6 @@
 - `downloadArtifact(id, artifactId, token)` → `GET /deals/:id/artifacts/:artifactID/download`
 - `deleteArtifact(id, artifactId, token)` → `DELETE /deals/:id/artifacts/:artifactID`
 - `submitWork(id, token)` → `POST /deals/:id/submit` (milestone mode: submits the active milestone via the same endpoint)
-- `approveDeal(id, token)` → `POST /deals/:id/approve` (milestone mode: releases the active milestone)
 - `disputeDeal(id, reason, token)` → `POST /deals/:id/dispute`
 - `updatePayeeInvoice(id, data, token)` → `PATCH /deals/:id/payee-invoice`
 - `rotateShareLink(id, token)` → `POST /deals/:id/share-link`
@@ -62,11 +61,10 @@
 - `getPublicMilestones(shareToken)` → `GET /public/deals/:shareToken/milestones`
 - `fundPublicDeal(shareToken, data)` → `POST /public/deals/:shareToken/fund` (no auth; `data` = `{wallet_url, wallet_key, milestone_id?}`)
 - `generateInvoice(data, token)` → `POST /deals/wallet/invoice` (protected; `data` = `{wallet_url, wallet_key, amount_sats, memo?, expiry_seconds?}`)
-- `publicApproveDeal(shareToken)` → `POST /public/deals/:shareToken/approve` (no auth)
-- `publicResetPayout(shareToken, milestoneId?)` → `POST /public/deals/:shareToken/payout/reset` (no auth)
-- `publicAcceptNextMilestone(shareToken, milestoneId)` → `POST /public/deals/:shareToken/milestones/:milestoneID/accept-next` (no auth)
-- `publicRejectMilestone(shareToken, milestoneId, reason)` → `POST /public/deals/:shareToken/milestones/:milestoneID/reject` (no auth)
-- `publicExitDeal(shareToken)` → `POST /public/deals/:shareToken/exit` (no auth)
+- `publicResetPayout(shareToken, milestoneId?, token)` → `POST /public/deals/:shareToken/payout/reset` (client JWT + email match)
+- `publicAcceptNextMilestone(shareToken, milestoneId, token)` → `POST /public/deals/:shareToken/milestones/:milestoneID/accept-next` (client JWT + email match)
+- `publicRejectMilestone(shareToken, milestoneId, reason, token)` → `POST /public/deals/:shareToken/milestones/:milestoneID/reject` (client JWT + email match)
+- `publicExitDeal(shareToken, token)` → `POST /public/deals/:shareToken/exit` (client JWT + email match)
 
 **Milestones (authed):**
 - `createMilestone(id, title, amountSats, order, token)` → `POST /deals/:id/milestones`
@@ -138,7 +136,7 @@ cd frontend && npm run dev
 2. **Create Deal** — form validation (sats > 0, lnbc invoice), optional payout invoice generation from a linked wallet, redirects to detail
 3. **Deal Detail (freelancer)** — Submit Work (only from `locked`), Dispute, Rotate Link buttons work
 4. **Public Deal** — loads via share token, fund button on the deal/milestones pays the hold via a linked wallet; status becomes "Funds Held" only after LND accepts the hold
-5. **Approve flow** — authed approve and public-link approve reveal R and pay the freelancer directly; reject after `work_submitted` leaves the hold untouched
+5. **Accept flow** — authed deal page and public-link accept-next both reveal R and pay the freelancer directly; reject after `work_submitted` leaves the hold untouched
 
 ---
 
@@ -192,8 +190,8 @@ frontend/
 
 ## 🚀 Next Steps (Suggested Order)
 
-1. ~~**Fix public approve**~~ — backend `POST /public/deals/:shareToken/approve` shipped 2026-10-20; frontend wired same day (`publicApproveDeal` + public page button)
+1. ~~**Fix public approve**~~ — endpoint removed after milestone-only flow made it unreachable
 2. ~~**Add `GET /auth/me`**~~ — backend shipped 2026-10-20; `getMe` + Settings page are live
 3. ~~**Build Live CV / Settings / Operator pages**~~ — all routes are implemented
-4. **Accepted-hold funding E2E** — signup → create deal (optional linked-wallet payout invoice) → public `fundPublicDeal` → verify "Funds Held" only after LND accepts the hold → submit (requires `locked`) → approve reveals R and pays the freelancer → verify on CV
+4. **Accepted-hold funding E2E** — signup → create deal (optional linked-wallet payout invoice) → public `fundPublicDeal` → verify "Funds Held" only after LND accepts the hold → submit (requires `locked`) → accept-next reveals R and pays the freelancer → verify on CV
 5. **Frontend tests** — fund/invoice methods and status icon map

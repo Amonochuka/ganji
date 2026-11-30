@@ -21,7 +21,7 @@ app/
 ├── public/
 │   └── deals/
 │       └── [shareToken]/
-│           └── page.tsx    # Client-facing fund/approve link
+│           └── page.tsx    # Client-facing fund/review link
 ├── settings/
 │   └── page.tsx            # Profile, payee invoice, password
 ├── cv/
@@ -44,7 +44,7 @@ app/
 2. **Login** → `POST /auth/login` → access token returned in the response body; refresh token set as an `HttpOnly` cookie scoped to `/auth`
 3. **AuthContext** wraps the app and provides `tokens.access_token` plus `user`
 4. **Token persistence** — access token kept only in memory; refresh is replayed from the cookie on reload and rotated silently when access expires; failed refresh (including an unreachable backend) clears the local session instead of raising an unhandled promise rejection
-5. **API client** — all protected endpoints require `Authorization: Bearer <token>` header; public view/artifact/funding endpoints are share-link based, while approve/reset/milestone actions and exit additionally require a logged-in client whose email matches the deal
+5. **API client** — all protected endpoints require `Authorization: Bearer <token>` header; public view/artifact/funding endpoints are share-link based, while accept-next/reset/reject/exit actions additionally require a logged-in client whose email matches the deal
 6. **Role hints** — `?role=client|freelancer` is preserved from public share-link sign-in through login/signup and used by dashboard/deal views. Role is still authorized per deal: client role requires the account email to match `deal.client_email`; freelancer role requires the account ID to match `deal.freelancer_id`.
 
 ## State Management
@@ -79,7 +79,6 @@ api.uploadArtifact(id, kind, file, token)
 api.downloadArtifact(id, artifactId, token)
 api.deleteArtifact(id, artifactId, token)
 api.submitWork(id, token)
-api.approveDeal(id, token)
 api.disputeDeal(id, reason, token)
 api.updatePayeeInvoice(id, data, token)
 api.rotateShareLink(id, token)
@@ -87,11 +86,10 @@ api.getPublicDeal(shareToken)
 api.getPublicMilestones(shareToken)
 api.fundPublicDeal(shareToken, { wallet_url, wallet_key, milestone_id? })  // POST /public/deals/:shareToken/fund
 api.generateInvoice({ wallet_url, wallet_key, amount_sats, memo?, expiry_seconds? }, token)  // POST /deals/wallet/invoice
-api.publicApproveDeal(shareToken)
-api.publicResetPayout(shareToken, milestoneId?)
-api.publicAcceptNextMilestone(shareToken, milestoneId)
-api.publicRejectMilestone(shareToken, milestoneId, reason)
-api.publicExitDeal(shareToken)
+api.publicResetPayout(shareToken, milestoneId?, token)
+api.publicAcceptNextMilestone(shareToken, milestoneId, token)
+api.publicRejectMilestone(shareToken, milestoneId, reason, token)
+api.publicExitDeal(shareToken, token)
 api.createMilestone(id, title, amountSats, order, token)
 api.listMilestones(id, token)
 api.updateMilestone(id, milestoneId, status, completedAt, token)
@@ -119,7 +117,6 @@ All methods return `Promise<T>` and throw `ApiError` on non-2xx responses.
 - `createDeal(data, token)` → `POST /deals`
 - `getDeal(id, token)` → `GET /deals/:id`
 - `submitWork(id, token)` → `POST /deals/:id/submit`
-- `approveDeal(id, token)` → `POST /deals/:id/approve`
 - `disputeDeal(id, reason, token)` → `POST /deals/:id/dispute`
 - `updatePayeeInvoice(id, data, token)` → `PATCH /deals/:id/payee-invoice`
 - `rotateShareLink(id, token)` → `POST /deals/:id/share-link`
@@ -127,11 +124,10 @@ All methods return `Promise<T>` and throw `ApiError` on non-2xx responses.
 - `getPublicMilestones(shareToken)` → `GET /public/deals/:shareToken/milestones`
 - `fundPublicDeal(shareToken, data)` → `POST /public/deals/:shareToken/fund` (no auth; `data` = `{wallet_url, wallet_key, milestone_id?}`, wallet key is transient)
 - `generateInvoice(data, token)` → `POST /deals/wallet/invoice` (protected; `data` = `{wallet_url, wallet_key, amount_sats, memo?, expiry_seconds?}`, used for the freelancer payout invoice with expiry derived from milestone work dates)
-- `publicApproveDeal(shareToken)` → `POST /public/deals/:shareToken/approve` (no auth)
-- `publicResetPayout(shareToken, milestoneId?)` → `POST /public/deals/:shareToken/payout/reset` (no auth)
-- `publicAcceptNextMilestone(shareToken, milestoneId)` → `POST /public/deals/:shareToken/milestones/:milestoneID/accept-next` (no auth)
-- `publicRejectMilestone(shareToken, milestoneId, reason)` → `POST /public/deals/:shareToken/milestones/:milestoneID/reject` (no auth)
-- `publicExitDeal(shareToken)` → `POST /public/deals/:shareToken/exit` (no auth)
+- `publicResetPayout(shareToken, milestoneId?, token)` → `POST /public/deals/:shareToken/payout/reset` (client JWT + email match)
+- `publicAcceptNextMilestone(shareToken, milestoneId, token)` → `POST /public/deals/:shareToken/milestones/:milestoneID/accept-next` (client JWT + email match)
+- `publicRejectMilestone(shareToken, milestoneId, reason, token)` → `POST /public/deals/:shareToken/milestones/:milestoneID/reject` (client JWT + email match)
+- `publicExitDeal(shareToken, token)` → `POST /public/deals/:shareToken/exit` (client JWT + email match)
 - `createMilestone(id, title, amountSats, order, token)` → `POST /deals/:id/milestones`
 - `listMilestones(id, token)` → `GET /deals/:id/milestones`
 - `updateMilestone(id, milestoneId, status, completedAt, token)` → `PATCH /deals/:id/milestones/:milestoneID`
@@ -195,8 +191,8 @@ All methods return `Promise<T>` and throw `ApiError` on non-2xx responses.
 - Milestone status transitions mirrored from the same doc's milestone table (`released` = paid; `completed` = payout pending, never paid; `disputed`/`rejected` = hold stays in review)
 - UI disables actions invalid per state (e.g., freelancer cannot set `locked`/`released`/`disputed`/`refunded` status directly)
 - Freelancer-driven transitions: `locked → work_submitted`, `work_submitted → reviewing`. Work submission requires a `locked` deal; `awaiting_payment → work_submitted` is invalid.
-- Deal detail refresh controls are stage- and role-specific. The freelancer gets **Check Payment** while `awaiting_payment` (verifies the accepted hold and refreshes state) and **Check Freelancer Status** while `work_submitted`/`released`. The signed-in client no longer sees an `awaiting_payment` card; it gets **Check for Submitted Work** (refreshes deal, milestones, and artifacts so review actions appear) and **Check Escrow Status** (verifies the public hold status and refreshes deal/milestones/artifacts so newly funded milestones appear). After submission the client gets **Reject Submitted Work** (freezes payout for operator review, no refund) and **Approve & Release**. Both roles can **Exit Deal**; only the client gets **Clear Failed Payout** when a failed attempt is recorded. These controls do not resend payments except the explicit approve flow.
+- Deal detail refresh controls are stage- and role-specific. The freelancer gets **Check Payment** while `awaiting_payment` (verifies the accepted hold and refreshes state) and **Check Freelancer Status** while `work_submitted`/`released`. The signed-in client no longer sees an `awaiting_payment` card; it gets **Check for Submitted Work** (refreshes deal, milestones, and artifacts so review actions appear) and **Check Escrow Status** (verifies the public hold status and refreshes deal/milestones/artifacts so newly funded milestones appear). After submission the client gets **Reject Submitted Work** (freezes payout for operator review, no refund) and **Approve & Release** (accept-next). Both roles can **Exit Deal**; only the client gets **Clear Failed Payout** when a failed attempt is recorded. These controls do not resend payments except the explicit milestone acceptance flow.
 - Client deal view hides the freelancer **Share Link** input/copy card and instead offers a clickable **Open public deal page** link using the same share token; the **LNbits Checking ID** detail remains visible. Client `locked` banner copy stops at "Ganji verified the hold."
 - Public payment UI does not render raw `lnbc` invoices in inputs; the current escrow and milestone rows offer **Copy invoice** plus linked-wallet funding, so no prefilled invoice string appears before payment.
-- Backend-only money states (`locked`, `released`, `disputed`, `refunded`) set by accepted-hold verification, approve, dispute, and arbitration; milestone `released` is set only by the canonical payout path and can never be set without escrow ("fund it first")
+- Backend-only money states (`locked`, `released`, `disputed`, `refunded`) set by accepted-hold verification, milestone acceptance, dispute, and arbitration; milestone `released` is set only by the canonical payout path and can never be set without escrow ("fund it first")
 - Approve/release reveals R and pays the freelancer directly; rejecting after `work_submitted` reveals no R and leaves the hold untouched; arbiter reveals R to pay or cancels/waits for expiry to refund (refund never uses R).

@@ -163,7 +163,7 @@ Requires auth. Returns the authenticated user's profile (same `User` shape as si
 
 ## 3. Deals
 
-All deal endpoints require `Authorization: Bearer <access_token>` **except the public share-link endpoints** (`GET /public/deals/:shareToken`, `GET /public/deals/:shareToken/milestones`, `POST /public/deals/:shareToken/fund`, `POST /public/deals/:shareToken/approve`, `POST /public/deals/:shareToken/payout/reset`, `POST /public/deals/:shareToken/milestones/:milestoneID/accept-next`, `POST /public/deals/:shareToken/milestones/:milestoneID/reject`, `POST /public/deals/:shareToken/exit`), which are intentionally unauthenticated so the freelancer can share a link the client can open without an account — to check payment status, fund/pay, approve delivery, clear a failed payout attempt, accept/reject a milestone, or exit.
+All deal endpoints require `Authorization: Bearer <access_token>` except the public share-link view/milestones/fund endpoints (`GET /public/deals/:shareToken`, `GET /public/deals/:shareToken/milestones`, `POST /public/deals/:shareToken/fund`). Client action endpoints under `/public` (`authorization`, `payout/reset`, `accept-next`, `reject`, `exit`) require that Bearer token and a `client_email` match; the share link is for viewing/funding/checking status, while payment release and milestone decisions stay client-gated.
 
 Every deal carries a unique **`share_token`** — a high-entropy random value, separate from the deal's UUID. It is the only thing that identifies a deal on the public endpoint, so:
 
@@ -240,36 +240,6 @@ The backend pays the hold invoice from the linked wallet, then requires `interna
 
 **Frontend API client:** `api.fundPublicDeal(shareToken, {wallet_url, wallet_key, milestone_id?})`.
 
-### `POST /public/deals/:shareToken/approve`
-
-Public. The client approves straight from the share link — no account and no JWT required; possession of the share token is the authorization. Money moves exactly like the authed `POST /deals/:dealID/approve`: settle the hold on Es by revealing `R`, then pay the freelancer's `payee_invoice` on `polar-n3-Fre` directly — `polar-n3-Pay`, if used, is only a route hop Es → Fre, not a second Ganji wallet; on success the deal is `released` and the Live CV entry is anchored.
-
-Legal only from `locked` (**Funds Held**) or `work_submitted` — the accepted hold is refreshed on Es first (LNbits `paid=true` alone does not lock). Approving from `disputed` still requires the authenticated, email-matched endpoint (arbitration stays gated). Anything else is `400`. Idempotent like the authed path: re-approving an already-settled deal pays out without double-settling.
-
-In milestone mode the endpoint releases the **active milestone's** hold via the canonical `ReleaseMilestone` path (settle + pay → `released`), then funds the next milestone. When the final milestone is released the deal itself becomes `released`. A milestone under `disputed`/`rejected` is not approvable here — it requires operator resolution. A milestone with no escrow hold errors with "fund it first" and is never marked paid.
-
-> **Note:** anyone holding the link can release the freelancer's payment. Rotate the link (`POST /deals/:dealID/share-link`) to revoke a leaked one.
-
-**Response `200`**
-```json
-{
-  "message": "deal approved / milestone released (sequential holds)",
-  "deal": {
-    "title": "Landing page redesign",
-    "status": "released",
-    ...
-  }
-}
-```
-
-**Responses:**
-
-| Status | Condition |
-|---|---|
-| `400` | Blank token, or deal not in `locked`/`work_submitted` |
-| `404` | No deal for the share token |
-| `500` | Network leg failed (deal state unchanged by the DB's rules) |
-
 ### `POST /public/deals/:shareToken/payout/reset`
 
 Public. Clears an internal payout-attempt marker when LNbits definitively refused a payout before sending it. This is a recovery action after failures such as an insufficient fee reserve; it **does not move money, settle/cancel escrow, or change deal/milestone status**. The share token is the authorization.
@@ -321,7 +291,7 @@ The frontend renders the link from `share_token` (e.g. `FRONTEND_URL/public/deal
 
 ### `POST /deals`
 
-Create a new deal. Generates a fresh escrow preimage `R`, draws a **hold invoice on `polar-n3-Es`** (`payment_hash = sha256(R)`), and stores the deal. No money moves on creation — the funds stay held on the network until approve/dispute.
+Create a new deal. Generates a fresh escrow preimage `R`, draws a **hold invoice on `polar-n3-Es`** (`payment_hash = sha256(R)`), and stores the deal. No money moves on creation — the funds stay held on the network until milestone acceptance/dispute.
 
 With `milestones` (≥1, each `title`, positive `amount_sats`, optional `payee_invoice`, and either `work_start_at`/`work_due_at` or legacy `delivery_days`) the deal is created in **sequential per-milestone mode**: no single upfront deal hold; `amount_sats` is derived as the sum; M1 is funded immediately (`FundMilestone` → per-milestone hold invoice); later milestones get their hold only after the previous milestone is `released` (paid). When all milestone amounts are equal, one deal-level `payee_invoice` may be reused; when amounts differ, every milestone must supply its own exact-amount `payee_invoice` or creation fails with `400`. Freelancer-set `work_start_at`/`work_due_at` define the work window; `delivery_days` is derived from that window (1–3650 days) and old clients may still send just `delivery_days` (defaults to 7). Each milestone hold invoice expires at the explicit due date, or at `delivery_days * 86400` from hold creation for legacy rows. `due_at` prefers the explicit due date, falling back to `funded_at + delivery_days`. `LNBITS_HOLD_INVOICE_EXPIRY_SECONDS` is only the fallback for holds without a per-milestone expiry. `deal.Invoice`/`deal.CheckingID`/`deal.PayeeInvoice` mirror the active (M1) hold and payout destination for compatibility. The frontend sends one dated milestone even for a one-step deal, so every deal has an explicit work window.
 
@@ -353,8 +323,8 @@ With `milestones` (≥1, each `title`, positive `amount_sats`, optional `payee_i
 }
 ```
 
-- `client_email` — the client's email (who gets to approve/dispute).
-- `payee_invoice` — the freelancer's Lightning invoice; it's where the settled escrow is forwarded on approve. In milestone mode it is reused only when all milestone amounts match; otherwise use each milestone's `payee_invoice`.
+- `client_email` — the client's email (who gets to accept/dispute).
+- `payee_invoice` — the freelancer's Lightning invoice; it's where the settled escrow is forwarded on milestone acceptance. In milestone mode it is reused only when all milestone amounts match; otherwise use each milestone's `payee_invoice`.
 
 **Response `201`**
 ```json
@@ -477,12 +447,6 @@ In milestone mode, submit targets the active milestone (`funded`/`in_progress`, 
 }
 ```
 
-### `POST /deals/:dealID/approve`
-
-Client approves → money moves on the network in two legs: `settle` the hold on Es by revealing `R`, then `pay` the freelancer's `payee_invoice` on `polar-n3-Fre` directly (no Ganji settlement wallet; `polar-n3-Pay` is route-only Es → Fre if needed). Idempotent: re-approving an already-settled deal pays out without double-settling. On success the deal is `released` and `verified_at` is stamped (Live CV entry).
-
-In milestone mode this releases the active escrow-backed milestone through the canonical path only, then funds the next milestone; the deal becomes `released` only when its final milestone is `released` (paid). Disputed/rejected milestones cannot be approved here.
-
 ### `POST /deals/:dealID/exit`
 
 Either participant (freelancer owner or client by email match) may exit — no silent exit; confirmation + reason semantics are enforced by the state rules. Pre-submission: open holds cancelled/refunded to the client, milestone not paid. Post-submission (`work_submitted`/`completed`/`rejected`): no money moves, hold stays, milestone → `disputed` for independent review. Legacy single-hold deals follow the same rule (post-submission → dispute; otherwise cancel → `refunded`).
@@ -505,8 +469,8 @@ the deal then freezes in the **`disputed`** arbitration state. This is a
 freeze, **not a refund**: the hold stays held on the network (neither paying
 the freelancer nor returning the sats) until an arbiter resolves the dispute
 to `released` or `refunded`. Rejecting work after submission does not reveal
-`R` and does not settle, cancel, or fail the HTLC. A client who changes their
-mind can still approve (`disputed → released`) to settle and pay.
+`R` and does not settle, cancel, or fail the HTLC. Disputed work cannot be
+client-accepted; operator resolution is required to release or refund.
 
 **Request**
 ```json
@@ -557,7 +521,7 @@ state, oldest dispute first.
 path out of `disputed` that moves money:
 
 - `release` — accept the work: the arbiter reveals `R` on Es and pays Fre directly
-  (the same two network legs as approve).
+  (the same two network legs as milestone acceptance).
 - `refund` — reject the work: cancel the hold, or wait for expiry, so the sats
   return to Bob. `R` is never used for a refund.
 
@@ -590,7 +554,7 @@ so the DB never claims a money move the network did not make.
 
 ### `PATCH /deals/:dealID/payee-invoice`
 
-Freelancer replaces the payout destination for the **active milestone** while the deal is still open; the invoice amount must match that milestone exactly. If the original `payee_invoice` expired mid-deal and the approve-time payout leg failed, this unsticks release: re-approving settles (already-settled is idempotent) and forwards the funds to the fresh invoice. Later milestones keep their own invoices. Frozen once the deal is `released` or `refunded`.
+Freelancer replaces the payout destination for the **active milestone** while the deal is still open; the invoice amount must match that milestone exactly. If the original `payee_invoice` expired mid-deal and the accept-next payout leg failed, this unsticks release: retrying accept-next settles (already-settled is idempotent) and forwards the funds to the fresh invoice. Later milestones keep their own invoices. Frozen once the deal is `released` or `refunded`.
 
 **Request**
 ```json
@@ -633,7 +597,7 @@ work_submitted → reviewing
 
 Work submission requires `locked` (**Funds Held**), which in turn requires accepted-hold verification on Es.
 
-The **money states** (`locked`, `released`, `disputed`, `refunded`) are backend-only: they are set by payment detection, approve, and dispute, never by this endpoint.
+The **money states** (`locked`, `released`, `disputed`, `refunded`) are backend-only: they are set by payment detection, milestone acceptance, and dispute, never by this endpoint.
 
 ### Milestones
 
@@ -646,15 +610,15 @@ In milestone mode each milestone is its own escrow leg with its own hold invoice
 Auth/portal behavior in milestone mode:
 
 - `POST /deals/:dealID/submit` (freelancer) submits the **active milestone** (`funded`/`in_progress` → `work_submitted`) and sets the deal to `work_submitted`. Milestone-mode submit requires at least one deal-level artifact, same as the legacy flow. Per-milestone artifact scoping is a follow-up — see `MILESTONE_REDESIGN_NOTES.md` Outstanding.
-- `POST /deals/:dealID/approve` (client by email) releases the active milestone via the canonical payout path and funds the next milestone; releasing the final milestone releases the deal. Disputed/rejected milestones cannot be approved (operator resolution required).
+- `POST /public/deals/:shareToken/milestones/:milestoneID/accept-next` (client JWT + email match) releases that escrow-backed milestone via the canonical payout path; releasing the final milestone releases the deal. It does not fund or start the next milestone. Disputed/rejected milestones cannot be accepted (operator resolution required).
 - `POST /deals/:dealID/exit` (freelancer **or** client by email) — symmetric participant exit. Pre-submission milestones (`pending`/`awaiting_payment`/`funded`/`in_progress`) are not paid: their holds are cancelled/refunded to the client (unfunded → `exited`). Post-submission milestones (`work_submitted`/`completed`/`rejected`) do **not** move money — they go to `disputed` for independent review. Legacy single-hold deals: post-submission → dispute review; otherwise the hold is cancelled → `refunded`.
 
-Public (share-token-only, no JWT) milestone actions:
+Share-token milestone actions (views/funding are unauthenticated; money-state actions require client JWT + email match):
 
 - `GET /public/deals/:shareToken/milestones` — list milestones for the share link.
 - `POST /public/deals/:shareToken/fund` — pay the active (or `milestone_id`-selected) hold from a transient client wallet; accepted-hold proof on Es moves it `awaiting_payment → funded → in_progress` and the deal to `locked` (**Funds Held**). See §3 for the body and the `503` verification error.
 - `POST /public/deals/:shareToken/payout/reset` — clear a definitively unconfirmed milestone payout-attempt marker; never moves money or changes status. Body `{milestone_id?}`. `409` when a checking ID exists.
-- `POST /public/deals/:shareToken/milestones/:milestoneID/accept-next` — release that escrow-backed milestone (settle + pay), then fund the next; final milestone releases the deal. `disputed`/`rejected` → `400` (operator resolution required). No-hold → "fund it first" error, never marked paid.
+- `POST /public/deals/:shareToken/milestones/:milestoneID/accept-next` — release that escrow-backed milestone (settle + pay); it does not fund or start the next milestone. Final milestone releases the deal. Requires client JWT + email match. `disputed`/`rejected` → `400` (operator resolution required). No-hold → "fund it first" error, never marked paid.
 - `POST /public/deals/:shareToken/milestones/:milestoneID/reject` — body `{reason}` (required, ≤2000 chars). Only from `work_submitted`/`completed`. **Does not auto-refund**: hold stays, milestone → `disputed` pending independent review. The reason also lands on the deal's `dispute_reason`.
 - `POST /public/deals/:shareToken/exit` — public exit with the same pre/post-submission money rules as the authed exit.
 
@@ -801,7 +765,7 @@ Get a specific verification.
 ## 6. Live CV
 
 Every released deal anchors its artifacts as hash-verified entries on the
-freelancer's public **Live CV** (approve → `released` writes a SHA-256 anchor
+freelancer's public **Live CV** (milestone acceptance → `released` writes a SHA-256 anchor
 per artifact; see the release flow in section 3), and submits each entry's
 hash to the public OpenTimestamps calendars for a permanent Bitcoin
 timestamp (`internal/ots`). Both endpoints are public — the slug is a
@@ -998,7 +962,7 @@ Network-as-escrow flow (hold invoices on `polar-n3-Es`). `awaiting_payment → w
               ┌────────────────┐
               │ work_submitted │
               └───┬────────┬───┘
-          dispute │        │ approve (reveal R → pay Fre)
+          dispute │        │ accept (reveal R → pay Fre)
                   ▼        ▼
              ┌──────────┐┌──────────┐
              │ disputed ││ released │
@@ -1009,12 +973,11 @@ Network-as-escrow flow (hold invoices on `polar-n3-Es`). `awaiting_payment → w
              │refunded│  terminal
              └────────┘
 
-  * reviewing is an optional formal phase between submitted and approve.
+  * reviewing is an optional formal phase between submitted and acceptance.
   * disputed = money frozen pending arbitration. `POST /disputes/:id/resolve`
     (operator only) reveals R to pay Fre, or cancels/waits expiry to refund
-    Bob (refund never uses R). A client who changes their mind can still
-    approve from disputed.
-  * released is reached by client approve or an operator release resolution.
+    Bob (refund never uses R). Disputed work cannot be client-accepted.
+  * released is reached by client acceptance or an operator release resolution.
   * refunded is reached by an operator refund resolution or by the
     hold-expiry sweep for deals that were never funded.
 ```

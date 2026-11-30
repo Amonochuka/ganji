@@ -124,16 +124,19 @@ already-locked deals.
 Same LNbits + Es accepted-hold reconciliation via the shared
 `refreshPaymentStatus`, so locking works even without webhooks.
 
-### Approve (`POST /deals/:dealID/approve`, client-by-email)
+### Milestone Acceptance (`POST /public/deals/:shareToken/milestones/:milestoneID/accept-next`, client JWT + email match)
+Both the authed deal page and public share page call this route. It releases the selected submitted milestone:
 1. `SettleHold(R)` on Es — reveals the preimage, completing the held payment;
 2. `PayInvoice(payee_invoice)` — pays `polar-n3-Fre` directly (no Ganji
    settlement wallet; `polar-n3-Pay`, if used, is route-only Es → Fre);
-3. Only then `status = released` (+ `verified_at NOW()`).
+3. Only then milestone `released` (+ `verified_at NOW()`).
 
 Idempotent: a settle refused because it's *already settled* is treated as
 success (verified via `CheckPayment`), so a retry after a crash between the
 legs just pays out without double-settling. Payout is **never** attempted
-unless LNbits confirms the escrow is settled on Es.
+unless LNbits confirms the escrow is settled on Es. It does not fund or start
+the next milestone; the client must fund that milestone separately. Disputed
+or rejected milestones require operator resolution.
 
 ### Dispute (`POST /deals/:dealID/dispute`, client-by-email)
 **Moves no money.** The client must provide a written `reason` (trimmed, ≤ 2000 chars);
@@ -141,14 +144,14 @@ the deal enters `disputed` with `dispute_reason` + `disputed_at` and the
 hold **stays held** on the network, frozen pending arbitration. Only an
 arbiter resolves it to `released` (reveal `R` + pay Fre) or `refunded` (cancel
 hold or expiry; no `R`). Rejecting work after submission does **not** reveal
-`R` and does **not** settle, cancel, or fail the HTLC. A client who changes
-their mind can still approve from `disputed`. This is the safeguard against
-pay → take the work → cancel: the funds can't be clawed back by the client
-alone.
+`R` and does **not** settle, cancel, or fail the HTLC. Disputed work cannot be
+client-accepted; only operator resolution can release or refund. This is the
+safeguard against pay → take the work → cancel: the funds can't be clawed back
+by the client alone.
 
 ### Arbitration (`GET /disputes`, `POST /disputes/:dealID/resolve`, operator-only)
 - `release` → `releaseEscrow`: the arbiter reveals `R` on Es and pays Fre
-  directly, `released`. Anchors the CV like an approve.
+  directly, `released`. Anchors the CV like milestone acceptance.
 - `refund` → `CancelHold(preimage_hash)`, sats return to Bob, `refunded` (or an
   expired hold is swept back to Bob). `R` is never used for a refund.
   Idempotent: if the hold is already gone (retry, or already cancelled/expired
@@ -171,7 +174,7 @@ In milestone mode there is **no single upfront deal hold**. Each milestone is it
 1. `CreateDealWithMilestones` — creates the deal + all milestones (`pending`), commits, then funds M1 only (`FundMilestone`: fresh preimage + `CreateHoldInvoice` for that milestone's amount). `deal.Invoice`/`deal.CheckingID` mirror M1 for compatibility. Later milestones stay `pending`/unfunded.
  2. Client pays the M1 invoice — directly or via `POST /public/deals/:shareToken/fund` with optional `milestone_id` → accepted-hold verification on Es moves `awaiting_payment → funded → in_progress` (LNbits `paid=true` alone is not enough for public funding). `refreshMilestonePayment` runs on `SubmitWork`/public views, not the webhook. Milestone holds have per-milestone escrow/payout tracking fields (migration `000008`); the webhook reconciles deal-level holds only.
  3. Freelancer submits the active milestone (`funded`/`in_progress` → `work_submitted`) with at least one deal-level artifact, same as the legacy flow; `awaiting_payment` blocks submit.
- 4. Client approves (`POST /deals/:dealID/approve` or public accept-next; both refresh the accepted hold on Es first) → `releaseMilestoneViaCanonicalPath` → `ReleaseMilestone` (see below) → `released` (paid), then funds the next milestone. Final milestone released → deal `released`.
+  4. Client accepts the submitted milestone (`POST /public/deals/:shareToken/milestones/:milestoneID/accept-next`, client JWT + email match; refreshes the accepted hold on Es first) → `releaseMilestoneViaCanonicalPath` → `ReleaseMilestone` (see below) → `released` (paid). It does not fund or start the next milestone; fund M2 separately. Final milestone released → deal `released`.
  5. **Canonical payout (`ReleaseMilestone`)** — the only path to `released`/paid: lock + durable milestone payout-attempt commit, settle hold on Es, pay Fre directly, then re-lock/record `payout_checking_id` + `released`. Policy: confirmed paid → release without re-pay; confirmed failed after settled hold handled conservatively; ambiguous/in-flight/unknown → in-flight error. Hung payouts are reconciled by operator milestone reconcile (`confirm_payout`/`reset_payout`). **Escrow mandatory:** no hold → "fund it first" error; never marked paid.
  6. **Reject → independent review:** public reject (only from `work_submitted`/`completed`) does **not** reveal `R` and does **not** settle, cancel, or fail the HTLC; no auto-refund. Milestone → `disputed`, hold stays. Operator `POST /disputes/deals/:dealID/milestones/:milestoneID/resolve`: `release` → canonical `ReleaseMilestone` (arbiter reveals `R`, pays Fre) + advance sequence; `refund` → `CancelHold` + `refunded` (idempotent, no `R`; does not auto-fund next).
  7. **Exit (symmetric):** pre-submission → cancel/refund the open hold(s) (or let expiry return them), not paid to Fre; post-submission → no money move, milestone → `disputed` (hold stays) for review. Refund never uses `R`. Legacy single-hold deals follow the same rule.

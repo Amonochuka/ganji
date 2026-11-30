@@ -129,10 +129,10 @@ make test-cycle
 | 6 | `POST /public/deals/:shareToken/fund` | — (share token) | Client's linked wallet pays the hold; LND on Es verifies the accepted hold → `locked` (503 without checker) |
 | 7 | `GET /deals/:id/payment` | Freelancer | Poll payment status |
 | 8 | `POST /deals/:id/submit` | Freelancer | Submit work (requires `locked` + at least one artifact; milestone mode submits active milestone) |
-| 9 | `POST /deals/:id/approve` | Client (email) | Approve → reveal R, settle hold + pay freelancer directly (milestone mode: release active milestone, fund next) |
+| 9 | `POST /public/deals/:shareToken/milestones/:milestoneID/accept-next` | Client JWT + email match | Accept → reveal R, settle hold + pay freelancer directly; does not fund/start the next milestone |
 | 10 | `GET /cv/:slug` | — | View freelancer CV (auto-anchored on release) |
 
-Milestone E2E (not yet run against real LNbits/LND — see `MILESTONE_REDESIGN_NOTES.md`): fresh `000008` → create milestone deal → fund/pay M1 via linked wallet (locks on accepted hold) → submit → approve/release M1 (R revealed, freelancer paid) → fund/pay M2 → … plus reject → review → operator `ResolveMilestone` (release reveals R; refund cancels/waits expiry, no R) and pre/post-submission exit/refund. Public milestone actions: `fund` (with optional `milestone_id`), `accept-next`, `reject`, `exit`.
+Milestone E2E (not yet run against real LNbits/LND — see `MILESTONE_REDESIGN_NOTES.md`): fresh `000008` → create milestone deal → fund/pay M1 via linked wallet (locks on accepted hold) → submit → accept-next/release M1 (R revealed, freelancer paid) → fund/pay M2 separately → … plus reject → review → operator `ResolveMilestone` (release reveals R; refund cancels/waits expiry, no R) and pre/post-submission exit/refund. Public milestone actions: `fund` (with optional `milestone_id`), `accept-next`, `reject`, `exit`.
 
 ### Deal States
 ```

@@ -52,17 +52,17 @@ api.createDeal(data, token)
 
 // With body
 api.submitWork(dealId, token)
-api.approveDeal(dealId, token)
 api.disputeDeal(dealId, reason, token)
 api.updatePayeeInvoice(dealId, data, token)
 
-// Public (no auth)
+// Public views/funding (no auth)
 api.getPublicDeal(shareToken)
 api.getPublicMilestones(shareToken)
-api.publicApproveDeal(shareToken)
-api.publicAcceptNextMilestone(shareToken, milestoneId)
-api.publicRejectMilestone(shareToken, milestoneId, reason)
-api.publicExitDeal(shareToken)
+
+// Public money actions (client JWT + email match)
+api.publicAcceptNextMilestone(shareToken, milestoneId, token)
+api.publicRejectMilestone(shareToken, milestoneId, reason, token)
+api.publicExitDeal(shareToken, token)
 
 // Milestones (authed)
 api.createMilestone(dealId, title, amountSats, order, token)
@@ -104,7 +104,7 @@ try {
 - `app/dashboard/page.tsx` — protected, requires auth token
 - `app/deals/new/page.tsx` — create form, protected
 - `app/deals/[dealId]/page.tsx` — detail, protected, shows actions based on status
-- `app/public/deals/[shareToken]/page.tsx` — unauthenticated, client pays/approves
+- `app/public/deals/[shareToken]/page.tsx` — public fund/review; client signs in for accept-next/reject/reset/exit
 - `app/settings/page.tsx` — protected, profile + payee invoice + password
 - `app/cv/[slug]/page.tsx` — public, Live CV profile
 - `app/cv/[slug]/verify/[entryId]/page.tsx` — public, entry verification

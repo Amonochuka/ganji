@@ -90,8 +90,8 @@ history rather than active blockers:
 
 See [`FRONTEND_REPORT.md`](./FRONTEND_REPORT.md) for the full picture. The
 public-link page funds the hold through `POST /public/deals/:shareToken/fund`
-with a linked wallet and approves via `POST /public/deals/:shareToken/approve`;
-the client needs no Ganji account. A `locked` deal is labelled "Funds Held"
+with a linked wallet; client milestone actions require a Ganji account signed
+in as the deal's client email. A `locked` deal is labelled "Funds Held"
 (an LND-accepted hold, not a settled payment). Settings (`/settings`, on
 `GET /auth/me`) and Live CV pages are built. Status icons are inline SVGs from
 `components/ui/status-icon.tsx`, not an emoji map. Manual-pay funding is still

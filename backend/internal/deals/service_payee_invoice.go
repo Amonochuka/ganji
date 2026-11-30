@@ -6,16 +6,6 @@ import (
 	"strings"
 )
 
-// UpdatePayeeInvoice lets the freelancer replace the payout destination for the
-// active milestone while the deal is still open. If the original payee invoice
-// expired mid-deal the approve-time payout leg would fail and leave the escrow
-// settled but the deal unreleased; a fresh invoice here unsticks it —
-// re-approving then forwards the funds to the new invoice. Frozen once the deal
-// is released or refunded.
-func (s *Service) UpdatePayeeInvoice(ctx context.Context, userID, dealID, bolt11 string) (*Deal, error) {
-	return s.UpdateMilestonePayeeInvoice(ctx, userID, dealID, "", bolt11)
-}
-
 func (s *Service) UpdateMilestonePayeeInvoice(ctx context.Context, userID, dealID, milestoneID, bolt11 string) (*Deal, error) {
 	dealID = strings.TrimSpace(dealID)
 	milestoneID = strings.TrimSpace(milestoneID)

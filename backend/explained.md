@@ -291,7 +291,7 @@ DB records: resolved_at, resolved_by, payout_checking_id
 
 | Operation | Protection |
 |-----------|------------|
-| `ApproveDeal` / dispute-release | Two-phase `releaseEscrow` (§1): Phase-1 `SELECT FOR UPDATE` + durable `payout_attempted_at` (committed before money moves), network legs unlock, Phase-3 re-lock + re-validated transition. Concurrent approves share the payout tracking and cannot double-pay. |
+| Milestone accept-next / dispute-release | Two-phase `releaseEscrow` (§1): Phase-1 `SELECT FOR UPDATE` + durable `payout_attempted_at` (committed before money moves), network legs unlock, Phase-3 re-lock + re-validated transition. Concurrent approves share the payout tracking and cannot double-pay. |
 | `DisputeDeal` | `UpdateDisputeIfCurrent` — guard loses if a concurrent release already moved the deal past the state this dispute read |
 | `Refund` (`refundDispute`) | Single locked transaction; `cancelEscrowHold` is provably idempotent |
 | `SweepExpiredHolds` | Reads open deals, then a guarded `UpdateStatusIfCurrent(dealID, expected, refunded)` per deal; LNbits-unreachable is skipped, never forced |
@@ -523,12 +523,6 @@ func (s *Service) RotateShareLink(ctx, userID, dealID) {
 - Exposes only: title, amount, invoice, status, dispute_reason, created_at
 - **Never exposes:** preimage, payee_invoice, client_email, checking_id, internal UUID
 - Refreshes payment status from LNbits plus the Es accepted-hold checker before responding (handles missed webhooks)
-
-**Public Approve (`POST /public/deals/:shareToken/approve`):**
-- No auth required — the share token is the authorization
-- Only legal from `locked` / `work_submitted` (accepted hold refreshed on Es first)
-- Runs the same `releaseEscrow` settle + payout legs as the authed approve; idempotent
-- `disputed → released` stays authed-only (email-matched arbitration gate)
 
 ---
 

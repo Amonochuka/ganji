@@ -8,10 +8,6 @@ import (
 	"github.com/Amonochuka/ganji-backend/internal/lnbits"
 )
 
-func (s *Service) GenerateInvoice(ctx context.Context, walletURL, walletKey string, amountSats int64, memo string) (*lnbits.Invoice, error) {
-	return s.GenerateInvoiceWithExpiry(ctx, walletURL, walletKey, amountSats, memo, 0)
-}
-
 func (s *Service) GenerateInvoiceWithExpiry(ctx context.Context, walletURL, walletKey string, amountSats int64, memo string, expirySeconds int64) (*lnbits.Invoice, error) {
 	if amountSats <= 0 {
 		return nil, fmt.Errorf("%w: amount must be greater than zero", ErrInvalidInput)

@@ -104,16 +104,6 @@ export type Artifact = {
   uploaded_at: string;
 };
 
-export type ApproveDealResponse = {
-  message: string;
-  deal: DealView;
-};
-
-export type PublicApproveDealResponse = {
-  message: string;
-  deal: PublicDeal;
-};
-
 export type PublicResetPayoutResponse = {
   message: string;
   deal: PublicDeal;

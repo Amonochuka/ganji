@@ -16,8 +16,8 @@ func (s *Service) UpdateStatus(ctx context.Context, userID, dealID string, newSt
 	}
 
 	// locked, released, disputed and refunded are money moves that must be
-	// driven by the backend — payment detection (webhook/poll), ApproveDeal,
-	// or DisputeDeal — never by the freelancer's generic status endpoint.
+	// driven by the backend — payment detection (webhook/poll), milestone
+	// acceptance, or DisputeDeal — never by the freelancer's generic status endpoint.
 	// Under the hold-invoice escrow, a freelancer self-marking a deal
 	// "locked" (or worse "refunded") would be able to fake that escrow
 	// funds are committed.
@@ -30,13 +30,6 @@ func (s *Service) UpdateStatus(ctx context.Context, userID, dealID string, newSt
 		return fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, deal.Status, newStatus)
 	}
 	return s.repo.UpdateStatus(ctx, dealID, newStatus)
-}
-
-// SubmitWork moves a funded/in-progress milestone to work_submitted.
-// Only the freelancer (the deal owner) can submit, and the target milestone
-// must already have at least one artifact.
-func (s *Service) SubmitWork(ctx context.Context, userID, dealID string) (*Deal, error) {
-	return s.SubmitMilestoneWork(ctx, userID, dealID, "")
 }
 
 // SubmitMilestoneWork submits deliverables for a specific milestone (or the

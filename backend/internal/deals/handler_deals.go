@@ -33,7 +33,7 @@ type generateInvoiceRequest struct {
 
 type createDealRequest struct {
 	Title          string           `json:"title" binding:"required"`
-	AmountSats     int64            `json:"amount_sats"`             // derived from milestones; ignored if milestones are provided
+	AmountSats     int64            `json:"amount_sats"` // derived from milestones; ignored if milestones are provided
 	SourcePlatform string           `json:"source_platform" binding:"required"`
 	ClientEmail    string           `json:"client_email" binding:"required"`
 	PayeeInvoice   string           `json:"payee_invoice" binding:"required"`
@@ -247,38 +247,6 @@ func (h *Handler) SubmitWork(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message": "work submitted",
 		"deal":    h.service.dealViewWithMilestones(c.Request.Context(), deal),
-	})
-}
-
-func (h *Handler) ApproveDeal(c *gin.Context) {
-	email := c.GetString("email")
-	dealID := c.Param("dealID")
-
-	deal, err := h.service.ApproveDeal(c.Request.Context(), email, dealID)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidInput),
-			errors.Is(err, ErrInvalidTransition):
-			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrForbidden):
-			c.JSON(http.StatusForbidden, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrDealNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrPayoutFailed):
-			c.JSON(http.StatusBadGateway, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrPayoutInFlight):
-			c.JSON(http.StatusConflict, gin.H{"error": safeDealMessage(err)})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "internal server error",
-			})
-		}
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "deal approved and escrow released",
-		"deal":    deal.View(),
 	})
 }
 

@@ -51,18 +51,3 @@ func validatePayeeInvoiceExpiry(decoded *lnbits.DecodedPayment) error {
 	}
 	return nil
 }
-
-func (s *Service) validatePayeeInvoiceDecodable(ctx context.Context, bolt11 string) error {
-	bolt11 = strings.TrimSpace(bolt11)
-	if bolt11 == "" {
-		return fmt.Errorf("%w: payee invoice is required", ErrInvalidInput)
-	}
-	decoded, err := s.lnbits.DecodePayment(ctx, bolt11)
-	if err != nil {
-		return fmt.Errorf("could not decode payee invoice: %w", err)
-	}
-	if decoded.AmountMsat <= 0 {
-		return fmt.Errorf("%w: payee invoice must have a fixed amount", ErrInvalidInput)
-	}
-	return validatePayeeInvoiceExpiry(decoded)
-}

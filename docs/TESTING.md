@@ -25,8 +25,8 @@ LNbits servers:
   missing checker blocks verification
 - `GenerateInvoice` builds the payout invoice through the linked wallet
 - Submit rules — at least one artifact and a `locked` deal; `awaiting_payment → work_submitted` is invalid
-- Approve settle+payout (+ idempotent already-settled, refusal unless settled)
-- Arbitration disputes (freeze funds, write reason + reject empty/overlong, no network move, non-client forbidden, invalid-transition refusals, approve-after-dispute releases)
+- Milestone acceptance settle+payout (+ idempotent already-settled, refusal unless settled)
+- Arbitration disputes (freeze funds, write reason + reject empty/overlong, no network move, non-client forbidden, invalid-transition refusals, disputed work cannot be client-accepted)
 - Operator arbitration (release = reveal R, settle + payout + anchor, refund = cancel hold with no R, idempotent already-cancelled, refusal while the hold is still committed, only-disputed, unknown verdict)
 - Sweep (hold expiry refunds to the client)
 - Payee-invoice rotation
@@ -43,8 +43,7 @@ Dedicated milestone tests with an `httptest` LNbits server:
   and crash-window payouts block with `ErrPayoutInFlight`, refused payout
   clears tracking, no-escrow "fund it first", already-settled counts as success,
   disputed-during-release aborts, invalid status refused
-- `ResolveMilestone`: release advances the sequence and funds the next
-  milestone, refund is idempotent when the hold is gone and stays disputed
+- `ResolveMilestone`: release advances the sequence, refund is idempotent when the hold is gone and stays disputed
   while still held, no-escrow fails fund-first
 - Exit money rules (pre-submission refund, post-submission dispute)
 - Public reject → disputed without moving money, accept-next on disputed

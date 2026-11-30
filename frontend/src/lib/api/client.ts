@@ -1,6 +1,5 @@
 import { fetchJson, fetchWithSession, ApiError } from "./session";
 import type {
-  ApproveDealResponse,
   Artifact,
   ArtifactKind,
   CreateDealRequest,
@@ -15,7 +14,6 @@ import type {
   GenerateInvoiceResponse,
   ListDealsResponse,
   MilestoneView,
-  PublicApproveDealResponse,
   PublicDeal,
   PublicResetPayoutResponse,
   RotateShareLinkResponse,
@@ -124,10 +122,6 @@ export const api = {
     return res.blob();
   },
 
-  approveDeal(dealId: string, token: string) {
-    return this.post<ApproveDealResponse>(`/deals/${dealId}/approve`, {}, token);
-  },
-
   disputeDeal(dealId: string, reason: string, token: string) {
     return this.post<DisputeDealResponse>(`/deals/${dealId}/dispute`, { reason }, token);
   },
@@ -184,10 +178,6 @@ export const api = {
 
   generateInvoice(data: GenerateInvoiceRequest, token: string) {
     return this.post<GenerateInvoiceResponse>("/deals/wallet/invoice", data, token);
-  },
-
-  publicApproveDeal(shareToken: string, token: string) {
-    return this.post<PublicApproveDealResponse>(`/public/deals/${shareToken}/approve`, {}, token);
   },
 
   publicResetPayout(shareToken: string, milestoneId: string | undefined, token: string) {

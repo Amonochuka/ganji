@@ -2,12 +2,6 @@ package deals
 
 import "context"
 
-func (s *Service) notifyPaymentLocked(deal *Deal) {
-	if s.notifier != nil {
-		s.notifier.PaymentLocked(context.Background(), deal)
-	}
-}
-
 func (s *Service) notifyDisputed(deal *Deal) {
 	if s.notifier != nil {
 		s.notifier.DealDisputed(context.Background(), deal)

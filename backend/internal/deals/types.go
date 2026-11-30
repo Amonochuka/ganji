@@ -186,30 +186,7 @@ func (d *Deal) View() DealView {
 	}
 }
 
-// PublicView redacts a deal to the public share-link shape (see PublicDeal).
-// Used by the public approve response so a link holder never sees the deal
-// UUID, client email, freelancer id, preimage hash, checking id or the
-// share token itself.
-func (d *Deal) PublicView() PublicDeal {
-	return PublicDeal{
-		Title:          d.Title,
-		AmountSats:     d.AmountSats,
-		SourcePlatform: d.SourcePlatform,
-		Invoice:        d.Invoice,
-		Status:         d.Status,
-		DisputeReason:  d.DisputeReason,
-		CreatedAt:      d.CreatedAt,
-	}
-}
-
 // dealsView maps a deal slice to its redacted views.
-func dealsView(deals []Deal) []DealView {
-	views := make([]DealView, 0, len(deals))
-	for i := range deals {
-		views = append(views, deals[i].View())
-	}
-	return views
-}
 
 // ValidTransitions defines which status transitions are allowed. This is
 // the enforcement point for the dispute flow design from Section 3.3 —
@@ -226,8 +203,8 @@ func dealsView(deals []Deal) []DealView {
 //     refunded — that terminal state is reached only by arbitration
 //     (disputed -> refunded) or by the hold-expiry sweep for deals that
 //     were never funded.
-//   - a client who changes their mind after disputing can still approve:
-//     disputed -> released settles the hold and pays the freelancer.
+//   - arbitration can still release disputed work: disputed -> released
+//     settles the hold and pays the freelancer.
 var ValidTransitions = map[Status][]Status{
 	StatusAwaitingPayment: {StatusLocked, StatusRefunded},
 	// refunded stays reachable from awaiting_payment for the hold-expiry
@@ -235,8 +212,8 @@ var ValidTransitions = map[Status][]Status{
 	// disputed removed: client cannot dispute an unpaid deal.
 	StatusLocked: {StatusWorkSubmitted, StatusDisputed},
 	// work_submitted -> released/disputed is allowed because the client can
-	// approve or dispute immediately on submission; reviewing is an optional
-	// formal phase before approve/dispute.
+	// accept or dispute immediately on submission; reviewing is an optional
+	// formal phase before acceptance/dispute.
 	StatusWorkSubmitted: {StatusReviewing, StatusReleased, StatusDisputed},
 	StatusReviewing:     {StatusReleased, StatusDisputed},
 	StatusDisputed:      {StatusReleased, StatusRefunded},

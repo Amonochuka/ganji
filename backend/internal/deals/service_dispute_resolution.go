@@ -41,23 +41,3 @@ func (s *Service) ResolveDispute(ctx context.Context, operatorEmail, dealID stri
 	deal.ResolvedBy = operatorEmail
 	return deal, nil
 }
-
-// ReconcilePayout is the legacy deal-level endpoint; in milestone-only mode it
-// reconciles a specific milestone when milestone_id is provided. deal-level
-// without milestone_id is unsupported.
-func (s *Service) ReconcilePayout(ctx context.Context, operatorEmail, dealID, milestoneID string, action ReconcileAction, payoutCheckingID string) (*Deal, error) {
-	operatorEmail = strings.ToLower(strings.TrimSpace(operatorEmail))
-	if operatorEmail == "" {
-		return nil, fmt.Errorf("%w: operator email is required", ErrInvalidInput)
-	}
-	if dealID == "" {
-		return nil, fmt.Errorf("%w: deal id is required", ErrInvalidInput)
-	}
-	if strings.TrimSpace(milestoneID) == "" {
-		return nil, fmt.Errorf("%w: milestone_id is required for reconcile in milestone-only mode", ErrInvalidInput)
-	}
-	if _, err := s.ReconcileMilestonePayout(ctx, operatorEmail, dealID, strings.TrimSpace(milestoneID), action, payoutCheckingID); err != nil {
-		return nil, err
-	}
-	return s.repo.GetDealByID(ctx, dealID)
-}

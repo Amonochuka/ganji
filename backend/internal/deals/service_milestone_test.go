@@ -33,8 +33,7 @@ type milestoneLN struct {
 	settleAlreadySettled bool              // settle calls always return already-settled error
 	payErr               error             // forced PayInvoice error (e.g. refused vs ambiguous)
 	cancelErr            error             // forced CancelHold error
-	overridden           bool
-	decodeAmountMsat     int64 // default decoded payee amount; 0 means infer from string
+	decodeAmountMsat     int64             // default decoded payee amount; 0 means infer from string
 	decodeDate           int64
 	decodeTimestamp      int64
 	decodeExpiry         int64
@@ -318,113 +317,6 @@ func TestLaterMilestoneRequiresOwnPayeeInvoiceBeforeSubmitAndRelease(t *testing.
 	}
 	if _, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, m2.ID); err != nil {
 		t.Fatalf("expected M2 submit to succeed after setting payout invoice, got %v", err)
-	}
-}
-
-func TestPublicApproveDealBlocksInProgressMilestone(t *testing.T) {
-	repo := newFakeDealRepo()
-	ln := newMilestoneLN(t)
-	service, _ := newMilestoneService(t, repo, ln)
-	deal := milestoneTestDeal(repo, "deal-1")
-	deal.ShareToken = "good-token"
-	for id := range repo.milestones {
-		delete(repo.milestones, id)
-	}
-	m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneInProgress)
-	repo.milestones[m.ID] = m
-
-	_, err := service.PublicApproveDeal(context.Background(), "good-token")
-	if !errors.Is(err, ErrInvalidTransition) {
-		t.Fatalf("expected invalid transition for in-progress approval, got %v", err)
-	}
-	if atomic.LoadInt32(&ln.settleCount) != 0 || atomic.LoadInt32(&ln.payCount) != 0 {
-		t.Fatal("premature approval must not move money")
-	}
-}
-
-func TestPublicApproveDealDoesNotPrepareNextMilestoneFunding(t *testing.T) {
-	repo := newFakeDealRepo()
-	ln := newMilestoneLN(t)
-	service, _ := newMilestoneService(t, repo, ln)
-
-	deal := &Deal{
-		ID:             "deal-public-approve",
-		FreelancerID:   "freelancer-1",
-		ClientEmail:    "client@example.com",
-		ShareToken:     "share-public-approve",
-		Title:          "Build a site",
-		SourcePlatform: "telegram",
-		Status:         StatusWorkSubmitted,
-		PayeeInvoice:   "lnbc1000payee",
-		AmountSats:     2000,
-	}
-	repo.deals[deal.ID] = deal
-	m1 := escrowMilestone(deal.ID, "ms-public-1", 1, MilestoneWorkSubmitted)
-	repo.milestones[m1.ID] = m1
-	m2 := escrowMilestone(deal.ID, "ms-public-2", 2, MilestonePending)
-	m2.CheckingID = ""
-	m2.Invoice = ""
-	m2.Preimage = ""
-	m2.PreimageHash = ""
-	repo.milestones[m2.ID] = m2
-
-	updated, err := service.PublicApproveDeal(context.Background(), deal.ShareToken)
-	if err != nil {
-		t.Fatalf("PublicApproveDeal: %v", err)
-	}
-	if updated == nil || updated.Status != StatusAwaitingPayment {
-		t.Fatalf("expected deal to await explicit funding for the next milestone, got %+v", updated)
-	}
-	next := repo.milestones[m2.ID]
-	if next.Status != MilestonePending || next.CheckingID != "" || next.Invoice != "" {
-		t.Fatalf("expected next milestone to remain pending without funding preparation, got %+v", next)
-	}
-	if atomic.LoadInt32(&ln.createHoldCount) != 0 {
-		t.Fatalf("expected no new hold for M2 after approval, got %d", atomic.LoadInt32(&ln.createHoldCount))
-	}
-}
-
-func TestApproveDealDoesNotPrepareNextMilestoneFunding(t *testing.T) {
-	repo := newFakeDealRepo()
-	ln := newMilestoneLN(t)
-	service, _ := newMilestoneService(t, repo, ln)
-
-	deal := &Deal{
-		ID:             "deal-auth-approve",
-		FreelancerID:   "freelancer-1",
-		ClientEmail:    "client@example.com",
-		ShareToken:     "share-auth-approve",
-		Title:          "Build a site",
-		SourcePlatform: "telegram",
-		Status:         StatusWorkSubmitted,
-		PayeeInvoice:   "lnbc1000payee",
-		AmountSats:     2000,
-	}
-	repo.deals[deal.ID] = deal
-	m1 := escrowMilestone(deal.ID, "ms-auth-1", 1, MilestoneWorkSubmitted)
-	repo.milestones[m1.ID] = m1
-	m2 := escrowMilestone(deal.ID, "ms-auth-2", 2, MilestonePending)
-	m2.CheckingID = ""
-	m2.Invoice = ""
-	m2.Preimage = ""
-	m2.PreimageHash = ""
-	repo.milestones[m2.ID] = m2
-
-	updated, err := service.ApproveDeal(context.Background(), "client@example.com", deal.ID)
-	if err != nil {
-		t.Fatalf("ApproveDeal: %v", err)
-	}
-	if updated == nil || updated.Status != StatusAwaitingPayment {
-		t.Fatalf("expected deal status awaiting_payment with M1 released and M2 pending, got %+v", updated)
-	}
-	if repo.milestones[m1.ID].Status != MilestoneReleased {
-		t.Fatalf("expected M1 released, got %+v", repo.milestones[m1.ID])
-	}
-	if next := repo.milestones[m2.ID]; next.Status != MilestonePending || next.CheckingID != "" || next.Invoice != "" {
-		t.Fatalf("expected M2 to remain pending without funding preparation, got %+v", next)
-	}
-	if atomic.LoadInt32(&ln.createHoldCount) != 0 {
-		t.Fatalf("expected no hold created for M2, got %d", atomic.LoadInt32(&ln.createHoldCount))
 	}
 }
 
@@ -1475,20 +1367,20 @@ func TestSubmitWorkMilestoneModeRequiresArtifact(t *testing.T) {
 	}
 	repo.milestones["ms-1"] = escrowMilestone(deal.ID, "ms-1", 1, MilestoneInProgress)
 	// No artifacts on the active milestone -> must fail with invalid input.
-	_, err := service.SubmitWork(context.Background(), "freelancer-1", deal.ID)
+	_, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, "")
 	if !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected invalid input for submit without artifact, got %v", err)
 	}
 	// An artifact from a previous milestone must not satisfy this one.
 	staleMilestoneID := "ms-old"
 	repo.artifacts[deal.ID] = []Artifact{{ID: "stale-artifact", DealID: deal.ID, MilestoneID: &staleMilestoneID, Kind: ArtifactSourceCode}}
-	if _, err := service.SubmitWork(context.Background(), "freelancer-1", deal.ID); !errors.Is(err, ErrInvalidInput) {
+	if _, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, ""); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected stale artifact to be rejected, got %v", err)
 	}
 	// Add evidence for the active milestone -> submit succeeds and the milestone moves to submitted.
 	activeMilestoneID := "ms-1"
 	repo.artifacts[deal.ID] = append(repo.artifacts[deal.ID], Artifact{ID: "artifact-1", DealID: deal.ID, MilestoneID: &activeMilestoneID, Kind: ArtifactSourceCode})
-	got, err := service.SubmitWork(context.Background(), "freelancer-1", deal.ID)
+	got, err := service.SubmitMilestoneWork(context.Background(), "freelancer-1", deal.ID, "")
 	if err != nil {
 		t.Fatalf("SubmitWork with artifact: %v", err)
 	}

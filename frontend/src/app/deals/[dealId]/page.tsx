@@ -1248,23 +1248,6 @@ export default function DealDetailPage() {
                     </div>
                   )}
                   <div className="flex flex-wrap gap-3">
-                    {milestones.length === 0 && clientCanApprove && (
-                      <Button
-                        onClick={() =>
-                          handleAction("approve", async () => {
-                            await api.publicApproveDeal(
-                              deal.share_token,
-                              tokens!.access_token,
-                            );
-                          })
-                        }
-                        disabled={actionLoading === "approve"}
-                        isLoading={actionLoading === "approve"}
-                        size="lg"
-                      >
-                        Approve & Release
-                      </Button>
-                    )}
                     {milestones.length === 0 && clientCanReject && (
                       <Button
                         variant="outline"

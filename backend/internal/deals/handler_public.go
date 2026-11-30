@@ -117,25 +117,6 @@ func (h *Handler) PublicDealAuthorization(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"authorized": true})
 }
 
-func (h *Handler) PublicApproveDeal(c *gin.Context) {
-	shareToken := c.Param("shareToken")
-	if !h.authorizePublicClient(c) {
-		return
-	}
-
-	_, err := h.service.PublicApproveDeal(c.Request.Context(), shareToken)
-	if err != nil {
-		respondPublicDealError(c, err, "public approve")
-		return
-	}
-
-	pd, _ := h.service.GetPublicDeal(c.Request.Context(), shareToken)
-	c.JSON(http.StatusOK, gin.H{
-		"message": "deal approved / milestone released (sequential holds)",
-		"deal":    pd,
-	})
-}
-
 func (h *Handler) PublicListMilestones(c *gin.Context) {
 	shareToken := c.Param("shareToken")
 	deal, err := h.service.GetPublicDeal(c.Request.Context(), shareToken)

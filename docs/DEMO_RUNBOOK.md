@@ -203,7 +203,7 @@ Expect: `200`
 4. Open the public deal link as the client, choose **Pay hold invoice**, and use
    `:5001` with the client admin key.
 5. Confirm the deal shows **Funds Held** only after Es accepts the hold.
-6. Submit work as the freelancer, then approve as the client; confirm payout to
+6. Submit work as the freelancer, then accept the milestone as the client; confirm payout to
    the freelancer invoice.
 
 ---
@@ -479,15 +479,17 @@ least one artifact. In the frontend, log in as the freelancer
 
 Check the deal page: status should now be `work_submitted`. The client share page shows the same single-step deal as one “Final delivery” milestone, so the submitted work is visible even though no milestone rows were created. If the client rejects at this point, no R is revealed and the hold is not settled, cancelled, or failed — it goes to dispute/review.
 
-### 5.2 Client approves (`work_submitted → released`)
+### 5.2 Client accepts the submitted milestone (`work_submitted → released`)
 
 Log in as the client (`local@test.com`, node `polar-n3-Cl`) and use the
-**approve/release** action on the deal page (or the public share link), or call:
+**Approve & Release** action on the deal page (or the public share link), or call:
 
 ```bash
+MILESTONE_ID=$(curl -s http://localhost:8080/public/deals/$SHARE_TOKEN/milestones \
+  | jq -r '.milestones[0].id')
 curl -s -X POST \
   -H "Authorization: Bearer $CLIENT_TOKEN" \
-  http://localhost:8080/deals/$DEAL_ID/approve
+  http://localhost:8080/public/deals/$SHARE_TOKEN/milestones/$MILESTONE_ID/accept-next
 ```
 
 Behind the scenes:
@@ -655,7 +657,7 @@ make demo          # or: ./scripts/demo-full-flow.sh
 | 11. Parse share token | `jq` the share link / deal response | ✅ |
 | 12. Fund from Bob's linked wallet | `curl POST /public/deals/:shareToken/fund` with `wallet_url`/`wallet_key`; poll until `locked` (503 without the LND checker) | ✅ |
 | 13. Submit work | `curl POST /deals/:id/submit` with an artifact (requires `locked`) | ✅ |
-| 14. Approve deal | `curl POST /deals/:id/approve` (reveals R, pays Fre directly) | ✅ |
+| 14. Accept milestone | `curl POST /public/deals/:shareToken/milestones/:id/accept-next` with client JWT (reveals R, pays Fre directly) | ✅ |
 | 15. Verify | Check Es invoice `SETTLED`, Fre invoice paid, all balances | ✅ |
 
 ### Suggested structure
@@ -703,9 +705,9 @@ scripts/
 | Bob funded but balance unchanged | Coinbase maturity — CLI path: mine 100 more blocks (see Part 2.2 explanation). GUI `Deposit` auto-mines/matures. |
 | Deal still `awaiting_payment` after Bob paid | `paid=true` is not enough. Check the Es invoice is accepted (hash/amount match, `ACCEPTED`, `settled=false`, `settle_date=0`), then retry `POST /public/deals/:shareToken/fund` or reload the public link. |
 | `FundDeal` returns 503 | LND checker not configured on Es — set `LND_REST_URL`, `LND_REST_CERT_PATH`, `LND_REST_MACAROON_PATH`. Without it the deal cannot lock. |
-| Approve returns `cannot be approved from status awaiting_payment` | The deal must first lock on an accepted hold (Part 4), then freelancer submits work (Part 5.1) to reach `work_submitted`. |
+| Accept-next returns an invalid-transition error from `awaiting_payment` | The deal must first lock on an accepted hold (Part 4), then freelancer submits work (Part 5.1) to reach `work_submitted`. |
 | Approve says `You must reserve at least ...` | Set LNbits Admin → Server Settings reserve min/percent to `0`, or update `system_settings` in `ganji_lnbits-data`, then restart LNbits. Env vars alone do not override saved admin settings. |
-| Reset button disappeared after approve failed | Expected when LNbits definitively refused (`status: "failed"`): the marker auto-clears so no reset is needed. Fix the reserve, then approve again. |
+| Reset button disappeared after accept-next failed | Expected when LNbits definitively refused (`status: "failed"`): the marker auto-clears so no reset is needed. Fix the reserve, then retry accept-next. |
 | Fre can't receive payout | Need Es→Fre `active: true` (route via `polar-n3-Pay` only if needed), and Fre's payee invoice amount must be ≤ Es's local balance on that channel. If pending, mine 6 blocks or wait for Polar UI auto-mining. |
 
 ---
