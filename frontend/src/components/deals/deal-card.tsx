@@ -84,6 +84,7 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
   const activeMilestoneLabel = activeMilestone
     ? `M${activeMilestone.order}${activeMilestone.title ? ` — ${activeMilestone.title}` : ""}`
     : null;
+  const isTerminalDeal = ["released", "refunded", "exited"].includes(deal.status);
   const amount = formatCurrency(deal.amount_sats);
   const stuck = isStuckDeal(deal);
 
@@ -137,7 +138,7 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
         <div>
           <p className="text-xs text-ink-500 uppercase tracking-wide">Total amount</p>
           <p className="font-mono text-xl font-medium text-ink-100 mono-tabular">{amount}</p>
-          {activeMilestone && activeMilestoneLabel && (
+          {!isTerminalDeal && activeMilestone && activeMilestoneLabel && (
             <p className="mt-1 text-xs text-gold-400">
               {activeMilestoneLabel} — {formatCurrency(activeMilestone.amount_sats)}
             </p>

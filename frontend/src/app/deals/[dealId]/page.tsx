@@ -609,6 +609,7 @@ export default function DealDetailPage() {
   const milestoneLabel = displayMilestone
     ? `M${displayMilestone.order}${displayMilestone.title ? ` — ${displayMilestone.title}` : ""}`
     : null;
+  const isTerminalDeal = ["released", "refunded", "exited"].includes(deal.status);
   const effectiveEscrowStatus: DealStatus =
     milestones.length > 0
       ? openWorkMilestone && !hasSubmittedMilestone
@@ -752,7 +753,7 @@ export default function DealDetailPage() {
                       {formatCurrency(deal.amount_sats)}
                     </dd>
                   </div>
-                  {displayMilestone && (
+                  {!isTerminalDeal && displayMilestone && (
                     <div>
                       <dt className="text-ink-500">Current milestone</dt>
                       <dd className="font-mono text-lg font-medium text-ink-100 mono-tabular">
