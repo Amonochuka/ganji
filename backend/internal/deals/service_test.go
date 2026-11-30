@@ -603,7 +603,9 @@ func TestCreateDealCancelsHoldOnInsertFailure(t *testing.T) {
 		PayeeInvoice:   "lnbc5000n1...",
 	}
 
-	if err := service.CreateDeal(context.Background(), deal); !errors.Is(err, repo.createErr) {
+	if err := service.CreateDealWithMilestones(context.Background(), deal, []MilestoneInput{
+		{Title: "Build a site", AmountSats: 5000, DeliveryDays: 7},
+	}); !errors.Is(err, repo.createErr) {
 		t.Fatalf("expected %v, got %v", repo.createErr, err)
 	}
 
@@ -648,8 +650,9 @@ func addFundedMilestone(repo *fakeDealRepo, deal *Deal, order int, amount int64,
 
 func TestSubmitWorkAsFreelancer(t *testing.T) {
 	repo := newFakeDealRepo()
-	deal := lockedDeal(repo, "deal-1", "freelancer-1", "client@example.com")
-	repo.artifacts[deal.ID] = []Artifact{{ID: "artifact-1"}}
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+	mID := "deal-1-m1"
+	repo.artifacts[deal.ID] = []Artifact{{ID: "artifact-1", DealID: deal.ID, MilestoneID: &mID}}
 
 	service := newTestService(repo)
 
@@ -665,7 +668,7 @@ func TestSubmitWorkAsFreelancer(t *testing.T) {
 
 func TestSubmitWorkRequiresArtifact(t *testing.T) {
 	repo := newFakeDealRepo()
-	deal := lockedDeal(repo, "deal-1", "freelancer-1", "client@example.com")
+	deal := escrowDeal(repo, "deal-1", "freelancer-1", "client@example.com")
 
 	service := newTestService(repo)
 

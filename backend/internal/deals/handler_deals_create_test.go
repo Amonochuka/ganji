@@ -16,7 +16,7 @@ func TestCreateDealReportsInvoiceFailureClearly(t *testing.T) {
 	service := NewService(repo, lnbits.NewClient(lnbits.Config{URL: "http://127.0.0.1:1", APIKey: "invoice-key"}))
 	router := newTestDealRouter(t, service, "freelancer-1", "freelancer@example.com")
 	resp := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/deals", strings.NewReader(`{"title":"Build a site","amount_sats":5000,"source_platform":"telegram","client_email":"client@example.com","payee_invoice":"lnbc5000payee"}`))
+	req := httptest.NewRequest(http.MethodPost, "/deals", strings.NewReader(`{"title":"Build a site","amount_sats":5000,"source_platform":"telegram","client_email":"client@example.com","payee_invoice":"lnbc5000payee","milestones":[{"title":"Build a site","amount_sats":5000,"delivery_days":7}]}`))
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(resp, req)
 
@@ -58,7 +58,7 @@ func TestCreateDealReportsPersistenceFailureAndCancelsOrphanHold(t *testing.T) {
 	service := NewService(repo, lnbits.NewClient(lnbits.Config{URL: lnbitsServer.URL, APIKey: "invoice-key", AdminKey: "admin-key"}))
 	router := newTestDealRouter(t, service, "freelancer-1", "freelancer@example.com")
 	resp := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/deals", strings.NewReader(`{"title":"Build a site","amount_sats":5000,"source_platform":"telegram","client_email":"client@example.com","payee_invoice":"lnbc5000payee"}`))
+	req := httptest.NewRequest(http.MethodPost, "/deals", strings.NewReader(`{"title":"Build a site","amount_sats":5000,"source_platform":"telegram","client_email":"client@example.com","payee_invoice":"lnbc5000payee","milestones":[{"title":"Build a site","amount_sats":5000,"delivery_days":7}]}`))
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(resp, req)
 
@@ -107,7 +107,7 @@ func TestCreateDealCancelsInvoiceWhenLNbitsSuccessResponseIsIncomplete(t *testin
 	service := NewService(repo, lnbits.NewClient(lnbits.Config{URL: lnbitsServer.URL, APIKey: "invoice-key", AdminKey: "admin-key"}))
 	router := newTestDealRouter(t, service, "freelancer-1", "freelancer@example.com")
 	resp := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/deals", strings.NewReader(`{"title":"Build a site","amount_sats":5000,"source_platform":"telegram","client_email":"client@example.com","payee_invoice":"lnbc5000payee"}`))
+	req := httptest.NewRequest(http.MethodPost, "/deals", strings.NewReader(`{"title":"Build a site","amount_sats":5000,"source_platform":"telegram","client_email":"client@example.com","payee_invoice":"lnbc5000payee","milestones":[{"title":"Build a site","amount_sats":5000,"delivery_days":7}]}`))
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(resp, req)
 
