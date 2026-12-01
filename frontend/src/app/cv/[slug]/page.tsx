@@ -106,11 +106,17 @@ export default function CVProfilePage() {
 }
 
 function EntryCard({ entry, slug }: { entry: CVEntry; slug: string }) {
+  const milestoneLabel = entry.milestone_title
+    ? `Milestone ${entry.milestone_order ?? ""}: ${entry.milestone_title}`.trim()
+    : null;
   return (
     <div className="vault-card p-6 vault-seam">
       <div className="flex items-start justify-between gap-4 mb-3">
         <div>
           <h3 className="font-display text-lg font-semibold text-ink-100">{entry.deal_title}</h3>
+          {milestoneLabel && (
+            <p className="text-sm text-ink-300 mt-1">{milestoneLabel}</p>
+          )}
           <p className="text-xs text-ink-500 font-mono mt-1">
             {entry.source_platform} · {entry.artifact_kind}
           </p>

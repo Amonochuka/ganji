@@ -67,7 +67,10 @@ func (r *Repository) ListEntries(ctx context.Context, slug string) ([]Entry, err
 		SELECT
 			cv.id,
 			d.title,
-			d.amount_sats,
+			COALESCE(m.amount_sats, d.amount_sats) AS amount_sats,
+			COALESCE(a.milestone_id::text, '') AS milestone_id,
+			COALESCE(m.title, '') AS milestone_title,
+			COALESCE(m."order", 0) AS milestone_order,
 			d.source_platform,
 			a.kind,
 			cv.hash,
@@ -103,6 +106,9 @@ func (r *Repository) ListEntries(ctx context.Context, slug string) ([]Entry, err
 			&e.ID,
 			&e.DealTitle,
 			&e.AmountSats,
+			&e.MilestoneID,
+			&e.MilestoneTitle,
+			&e.MilestoneOrder,
 			&e.SourcePlatform,
 			&e.ArtifactKind,
 			&e.Hash,
@@ -241,6 +247,10 @@ func (r *Repository) GetEntryForVerify(ctx context.Context, entryID, slug string
 			cv.ots_confirmed_at,
 			a.storage_key,
 			d.title,
+			COALESCE(m.amount_sats, d.amount_sats) AS amount_sats,
+			COALESCE(a.milestone_id::text, '') AS milestone_id,
+			COALESCE(m.title, '') AS milestone_title,
+			COALESCE(m."order", 0) AS milestone_order,
 			d.verified_at
 		FROM cv_entries cv
 		JOIN artifacts a ON a.id = cv.artifact_id
@@ -265,6 +275,10 @@ func (r *Repository) GetEntryForVerify(ctx context.Context, entryID, slug string
 		&confirmedAt,
 		&rec.StorageKey,
 		&rec.DealTitle,
+		&rec.AmountSats,
+		&rec.MilestoneID,
+		&rec.MilestoneTitle,
+		&rec.MilestoneOrder,
 		&verifiedAt,
 	)
 	if err != nil {

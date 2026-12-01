@@ -14,6 +14,7 @@ import type {
   GenerateInvoiceResponse,
   ListDealsResponse,
   MilestoneView,
+  OperatorAssist,
   PublicDeal,
   PublicResetPayoutResponse,
   RotateShareLinkResponse,

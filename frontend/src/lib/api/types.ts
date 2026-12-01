@@ -190,6 +190,9 @@ export type CVEntry = {
   id: string;
   deal_title: string;
   amount_sats: number;
+  milestone_id?: string;
+  milestone_title?: string;
+  milestone_order?: number;
   source_platform: string;
   artifact_kind: string;
   hash: string;
@@ -216,9 +219,24 @@ export type VerifyResult = {
   algorithm: string;
   matches_current: boolean;
   deal_title: string;
+  amount_sats: number;
+  milestone_id?: string;
+  milestone_title?: string;
+  milestone_order?: number;
   verified_at: string;
   ots_verified: boolean;
   ots_proof?: string;
   ots_confirmed_at?: string | null;
   ots_block_height?: number;
+};
+
+export type OperatorAssist = {
+  id: string;
+  deal_id: string;
+  freelancer_id: string;
+  reason: string;
+  status: "pending" | "resolved";
+  created_at: string;
+  resolved_at?: string | null;
+  resolved_by?: string;
 };

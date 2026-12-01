@@ -109,6 +109,10 @@ func RegisterArbitrationRoutes(router gin.IRouter, h *Handler) {
 	dealsOp := router.Group("/deals")
 	dealsOp.POST("/:dealID/milestones/:milestoneID/resolve", h.ResolveMilestone)
 	dealsOp.POST("/:dealID/milestones/:milestoneID/reconcile", h.ReconcileMilestone)
+
+	assists := router.Group("/assists")
+	assists.GET("", h.ListAssists)
+	assists.POST("/:assist_id/resolve", h.ResolveAssist)
 }
 
 type reconcileDealRequest struct {

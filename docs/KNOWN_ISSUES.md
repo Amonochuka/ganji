@@ -36,6 +36,7 @@ funding changes — several notes below are historical and reflect the older
 | 27 | `Repository.WithTx` dropped `preimageKey`, disabling AES-GCM preimage encryption on the create-deal path | 2026-11-04 (key propagated through `WithTx`) |
 | 28 | Rate limiter could divide by zero when `window/rate` underflowed | 2026-11-04 (guard `perToken <= 0`) |
 | 29 | Funding reported `invalid status transition: awaiting_payment → locked` when the webhook/status poll accepted the hold first | 2026-11-20 (commit `261a364`) |
+| 30 | CV entries showed deal total for every anchored row instead of per-milestone amount/title | 2026-12-01 (Issue 6, per-milestone CV breakdown) |
 
 ## Remaining Issues
 
@@ -54,11 +55,11 @@ history rather than active blockers:
 - Slug generation transliterates accents, then uses a random suffix (up to five
   attempts); non-ASCII names fall back to a deterministic short hash.
 
-### Issue 6: Split CV entries per milestone (not yet implemented)
+### Issue 6: Split CV entries per milestone (implemented)
 
-- **Files involved**: Database (`cv_entries` or `cv_anchor` table), `backend/internal/cv/repository.go` (`ListEntries`/`GetEntryForVerify`), `frontend/src/app/cv/[slug]/verify/[entryId]/page.tsx` (plus related list pages)
-- **What it does**: Ensures each CV anchor renders its individual milestone amount (e.g., 100 sats, 150 sats, 50 sats) alongside its milestone title/order instead of repeating the combined deal total on every row
-- **Status**: Not yet implemented. Requires linking each CV entry/anchor to `milestone_id` so each milestone displays its own `amount_sats` rather than aggregating the deal total across every entry.
+- **Files involved**: `backend/internal/cv/types.go`, `backend/internal/cv/repository.go` (`ListEntries`/`GetEntryForVerify`), `backend/internal/cv/service.go`, `frontend/src/lib/api/types.ts`, `frontend/src/app/cv/[slug]/page.tsx`, `frontend/src/app/cv/[slug]/verify/[entryId]/page.tsx`
+- **What it does**: Each CV entry now exposes milestone metadata (`milestone_id`, `milestone_title`, `milestone_order`) and displays the milestone's own `amount_sats` (falling back to deal total only for legacy null-milestone anchors). CV list and verify pages render the milestone label and per-milestone amount instead of repeating the combined deal total on every row.
+- **Status**: Implemented in backend + frontend. CV entries remain anchored per artifact; milestone linkage is derived from `artifacts.milestone_id` and joined to `milestones` for amount/title/order.
 
 ### Residual Hardening Debt
 

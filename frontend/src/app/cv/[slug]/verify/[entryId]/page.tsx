@@ -80,6 +80,18 @@ export default function VerifyEntryPage() {
                     <dt className="text-ink-500">Slug</dt>
                     <dd className="font-mono text-xs text-ink-300">{result.slug}</dd>
                   </div>
+                  {result.milestone_title && (
+                    <div>
+                      <dt className="text-ink-500">Milestone</dt>
+                      <dd className="font-mono text-xs text-ink-300">
+                        {result.milestone_order ? `#${result.milestone_order} ` : ""}{result.milestone_title}
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt className="text-ink-500">Amount</dt>
+                    <dd className="font-mono text-xs text-ink-300">{result.amount_sats} sats</dd>
+                  </div>
                   <div>
                     <dt className="text-ink-500">Hash ({result.algorithm})</dt>
                     <dd className="font-mono text-xs text-ink-300 break-all">{result.hash}</dd>

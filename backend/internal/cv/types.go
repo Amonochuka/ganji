@@ -10,6 +10,9 @@ type Entry struct {
 	ID             string     `json:"id"`
 	DealTitle      string     `json:"deal_title"`
 	AmountSats     int64      `json:"amount_sats"`
+	MilestoneID    string     `json:"milestone_id,omitempty"`
+	MilestoneTitle string     `json:"milestone_title,omitempty"`
+	MilestoneOrder int        `json:"milestone_order,omitempty"`
 	SourcePlatform string     `json:"source_platform"`
 	ArtifactKind   string     `json:"artifact_kind"`
 	Hash           string     `json:"hash"`
@@ -42,6 +45,10 @@ type VerifyResult struct {
 	Algorithm      string    `json:"algorithm"`
 	MatchesCurrent bool      `json:"matches_current"`
 	DealTitle      string    `json:"deal_title"`
+	AmountSats     int64     `json:"amount_sats"`
+	MilestoneID    string    `json:"milestone_id,omitempty"`
+	MilestoneTitle string    `json:"milestone_title,omitempty"`
+	MilestoneOrder int       `json:"milestone_order,omitempty"`
 	VerifiedAt     time.Time `json:"verified_at"`
 
 	// OpenTimestamps verification
@@ -76,6 +83,10 @@ type entryRecord struct {
 	Algorithm      string
 	StorageKey     string
 	DealTitle      string
+	AmountSats     int64
+	MilestoneID    string
+	MilestoneTitle string
+	MilestoneOrder int
 	VerifiedAt     time.Time
 	OTSProof       []byte
 	OTSSubmittedAt *time.Time

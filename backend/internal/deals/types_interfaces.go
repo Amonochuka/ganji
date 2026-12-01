@@ -56,6 +56,12 @@ type DealRepository interface {
 	GetVerificationByID(ctx context.Context, id string) (*Verification, error)
 	ListVerificationsByArtifact(ctx context.Context, artifactID string) ([]Verification, error)
 
+	// Operator assists
+	CreateOperatorAssist(ctx context.Context, assist *OperatorAssist) error
+	GetOperatorAssist(ctx context.Context, assistID string) (*OperatorAssist, error)
+	UpdateOperatorAssist(ctx context.Context, assist *OperatorAssist) error
+	ListOperatorAssists(ctx context.Context, dealID, freelancerID string) ([]OperatorAssist, error)
+
 	// Transactions
 	BeginTx(ctx context.Context) (*sql.Tx, error)
 	WithTx(tx *sql.Tx) DealRepository

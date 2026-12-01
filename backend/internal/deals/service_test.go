@@ -1286,6 +1286,25 @@ func (f *fakeDealRepo) DeleteMilestone(ctx context.Context, milestoneID string) 
 	return nil
 }
 
+func (f *fakeDealRepo) CreateOperatorAssist(ctx context.Context, assist *OperatorAssist) error {
+	if assist.ID == "" {
+		assist.ID = "assist-1"
+	}
+	return nil
+}
+
+func (f *fakeDealRepo) GetOperatorAssist(ctx context.Context, assistID string) (*OperatorAssist, error) {
+	return nil, ErrOperatorAssistNotFound
+}
+
+func (f *fakeDealRepo) UpdateOperatorAssist(ctx context.Context, assist *OperatorAssist) error {
+	return nil
+}
+
+func (f *fakeDealRepo) ListOperatorAssists(ctx context.Context, dealID, freelancerID string) ([]OperatorAssist, error) {
+	return []OperatorAssist{}, nil
+}
+
 func TestFundDealLocksAfterAcceptedHold(t *testing.T) {
 	allowLocalWalletURLsForTest(t)
 	repo := newFakeDealRepo()

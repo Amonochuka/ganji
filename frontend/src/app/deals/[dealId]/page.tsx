@@ -122,6 +122,14 @@ export default function DealDetailPage() {
     try {
       const res = await api.listMilestones(dealId, tokens.access_token);
       setMilestones(res.milestones);
+      const hasSubmittedWork = res.milestones.some((m) => m.status === "work_submitted");
+      if (!hasSubmittedWork) {
+        setNotice((current) =>
+          current === "Submitted work is ready for review in the Milestones section."
+            ? null
+            : current,
+        );
+      }
       return res.milestones;
     } catch (err) {
       setActionError(
@@ -760,7 +768,7 @@ export default function DealDetailPage() {
                             if (
                               !["released", "refunded", "exited"].includes(
                                 m.status,
-                              ),
+                              )
                             ) {
                               return sum + m.amount_sats
                             }

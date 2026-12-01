@@ -35,10 +35,10 @@ func (s *Service) RequestAssist(ctx context.Context, dealID, freelancerID, reaso
 	// Verify the deal is in a state where assistance can be requested
 	// Allowed deal statuses: awaiting_payment, work_submitted, reviewing, disputed
 	allowedDealStatuses := map[Status]bool{
-		StatusAwaitingPayment:   true,
-		StatusWorkSubmitted:     true,
-		StatusReviewing:         true,
-		StatusDisputed:          true,
+		StatusAwaitingPayment: true,
+		StatusWorkSubmitted:   true,
+		StatusReviewing:       true,
+		StatusDisputed:        true,
 	}
 	if !allowedDealStatuses[deal.Status] {
 		return fmt.Errorf("%w: assistance cannot be requested for deal in %s status", ErrInvalidInput, string(deal.Status))
@@ -46,11 +46,11 @@ func (s *Service) RequestAssist(ctx context.Context, dealID, freelancerID, reaso
 
 	now := time.Now()
 	assist := &OperatorAssist{
-		DealID:     dealID,
+		DealID:       dealID,
 		FreelancerID: freelancerID,
-		Reason:     strings.TrimSpace(reason),
-		Status:     AssistStatusPending,
-		CreatedAt:  GGTime(now),
+		Reason:       strings.TrimSpace(reason),
+		Status:       AssistStatusPending,
+		CreatedAt:    now,
 	}
 
 	if err := s.repo.CreateOperatorAssist(ctx, assist); err != nil {
@@ -63,7 +63,8 @@ func (s *Service) RequestAssist(ctx context.Context, dealID, freelancerID, reaso
 
 // ResolveAssist resolves an operator assistance request.
 // resolution: "release" → releases the milestone hold and pays freelancer
-//             "refund" → cancels the hold and refunds client
+//
+//	"refund" → cancels the hold and refunds client
 func (s *Service) ResolveAssist(ctx context.Context, assistID, resolution, resolvedBy string) error {
 	if resolution != "release" && resolution != "refund" {
 		return fmt.Errorf("%w: invalid resolution type, must be 'release' or 'refund'", ErrInvalidInput)
@@ -138,7 +139,7 @@ func (s *Service) ResolveAssist(ctx context.Context, assistID, resolution, resol
 	// Mark assist as resolved
 	assist.Status = AssistStatusResolved
 	now := time.Now()
-	assist.ResolvedAt = &GGTime(now)
+	assist.ResolvedAt = &now
 	assist.ResolvedBy = resolvedBy
 
 	if err := s.repo.UpdateOperatorAssist(ctx, assist); err != nil {

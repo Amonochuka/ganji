@@ -19,7 +19,8 @@ var (
 	// attempt was recorded but never confirmed, or LNbits has not settled it
 	// either way). The deal needs manual reconciliation against LNbits
 	// history before it can be released again; the code must never auto-resend.
-	ErrPayoutInFlight = errors.New("payout outcome unknown; manual reconciliation required")
+	ErrPayoutInFlight         = errors.New("payout outcome unknown; manual reconciliation required")
+	ErrOperatorAssistNotFound = errors.New("operator assist not found")
 )
 
 func safeDealMessage(err error) string {

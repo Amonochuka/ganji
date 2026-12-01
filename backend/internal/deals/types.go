@@ -360,3 +360,23 @@ func CanMilestoneTransition(from, to MilestoneStatus) bool {
 	}
 	return false
 }
+
+// AssistStatus represents the lifecycle of an operator assistance request.
+type AssistStatus string
+
+const (
+	AssistStatusPending  AssistStatus = "pending"
+	AssistStatusResolved AssistStatus = "resolved"
+)
+
+// OperatorAssist represents a freelancer request for operator intervention.
+type OperatorAssist struct {
+	ID           string       `json:"id"`
+	DealID       string       `json:"deal_id"`
+	FreelancerID string       `json:"freelancer_id"`
+	Reason       string       `json:"reason"`
+	Status       AssistStatus `json:"status"`
+	CreatedAt    time.Time    `json:"created_at"`
+	ResolvedAt   *time.Time   `json:"resolved_at,omitempty"`
+	ResolvedBy   string       `json:"resolved_by,omitempty"`
+}
