@@ -198,6 +198,10 @@ export const api = {
     return this.post<{ deal: PublicDeal }>(`/public/deals/${shareToken}/exit`, {}, token);
   },
 
+  requestAssist(dealId: string, token: string, reason: string) {
+    return this.post<{ assist: OperatorAssist }>(`/deals/${dealId}/assist`, { reason }, token);
+  },
+
   // Auth
   getMe(token: string) {
     return this.get<{ user: User }>("/auth/me", token);

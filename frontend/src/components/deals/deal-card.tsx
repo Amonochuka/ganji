@@ -68,7 +68,8 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
   const config = statusConfig[deal.status];
   const activeMilestone =
     deal.milestones?.find((m) =>
-      !["released", "refunded", "exited"].includes(m.status),
+      !["released", "refunded", "exited"].includes(m.status) &&
+      m.status !== "pending",
     ) ??
     deal.milestones?.find((m) => m.status === "refunded") ??
     deal.milestones?.[deal.milestones.length - 1];

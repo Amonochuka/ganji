@@ -84,6 +84,10 @@ export default function DealDetailPage() {
   }, []);
 
   useEffect(() => {
+    setNotice(null);
+  }, []);
+
+  useEffect(() => {
     if (authLoading) return;
     if (!tokens) {
       router.push("/login");
@@ -750,7 +754,21 @@ export default function DealDetailPage() {
                   <div>
                     <dt className="text-ink-500">Total amount</dt>
                     <dd className="font-mono text-lg font-medium text-ink-100 mono-tabular">
-                      {formatCurrency(deal.amount_sats)}
+                      {formatCurrency(
+                        milestones.reduce(
+                          (sum, m) => {
+                            if (
+                              !["released", "refunded", "exited"].includes(
+                                m.status,
+                              ),
+                            ) {
+                              return sum + m.amount_sats
+                            }
+                            return sum
+                          },
+                          0,
+                        ),
+                      )}
                     </dd>
                   </div>
                   {!isTerminalDeal && displayMilestone && (
@@ -1085,18 +1103,40 @@ export default function DealDetailPage() {
                         Check Review Status
                       </Button>
                     )}
-                    {deal.status !== "released" &&
-                      deal.status !== "refunded" &&
-                      hasExitableMilestone && (
-                        <Button
-                          variant="outline"
-                          onClick={handleExitDeal}
-                          disabled={actionLoading === "exit deal"}
-                          isLoading={actionLoading === "exit deal"}
-                        >
-                          Exit Deal
-                        </Button>
-                      )}
+                      {deal.status !== "released" &&
+                        deal.status !== "refunded" &&
+                        hasExitableMilestone && (
+                          <Button
+                            variant="outline"
+                            onClick={handleExitDeal}
+                            disabled={actionLoading === "exit deal"}
+                            isLoading={actionLoading === "exit deal"}
+                          >
+                            Exit Deal
+                          </Button>
+                        )}
+                    {isFreelancer && (
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          const reason = prompt("Reason for requesting operator assistance (required):");
+                          if (!reason?.trim()) return;
+                          setActionLoading("request assistance");
+                          api.requestAssist(dealId, tokens.access_token, reason.trim()).then(() => {
+                            setActionLoading(null);
+                            setNotice("Operator assistance request submitted. An operator will review and respond.");
+                          }).catch((err) => {
+                            setActionError(err instanceof Error ? err.message : "Failed to submit assistance request");
+                            setActionLoading(null);
+                          });
+                        }}
+                        disabled={actionLoading === "request assistance"}
+                        isLoading={actionLoading === "request assistance"}
+                        className="mt-2"
+                      >
+                        Request Assistance
+                      </Button>
+                    )}
                     {releasedMilestones.length > 0 && (
                       <span className="flex items-center px-3 py-2 text-sm text-green-400 bg-green-600/10 rounded-lg border border-green-600/30">
                         <StatusIcon status="released" /> Released —{" "}
