@@ -3,7 +3,6 @@ package deals
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 )
 
@@ -115,12 +114,7 @@ func (s *Service) exitDeal(ctx context.Context, deal *Deal) error {
 	if len(toCancel) > 0 {
 		for i := range toCancel {
 			if err := s.cancelMilestoneHold(ctx, &toCancel[i]); err != nil {
-				log.Printf("warn: cancel milestone hold on exit deal=%s milestone=%s: %v", deal.ID, toCancel[i].ID, err)
-				// Best-effort exit: a failed cancel does not block the
-				// exit, but the milestone is still marked refunded so the
-				// deal can terminate; hold-expiry sweep is the backstop for
-				// an old hold that could not be cancelled. Mirrors the
-				// milestone-mode exit contract in the redesign notes.
+				return fmt.Errorf("cancelling milestone hold on exit deal=%s milestone=%s: %w", deal.ID, toCancel[i].ID, err)
 			}
 		}
 
