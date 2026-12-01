@@ -64,6 +64,16 @@ history rather than active blockers:
   scaling requires a shared Redis/SQL-backed limiter.
 - `internal/websocket/` is still a stub and no WebSocket route is mounted, so
   there is no socket auth surface yet.
+- **Outbound payout ambiguity:** inbound escrow uses deterministic LND
+  accepted-hold verification, but outbound payouts still confirm from LNbits
+  `paid=true` + wallet status. A timeout before `checking_id` is captured can
+  leave only `payout_attempted_at`; a retry may re-send after the escrow hold
+  settles. There is no stored outgoing `payment_hash`/label, no LND
+  `TrackPaymentV2` or CLN `listpays` lookup, and no MPP/shard state. Fix by
+  persisting one deterministic payout attempt per milestone, resolving protocol
+  state by node primitives before any retry/reset/confirm, and treating unknown
+  or in-flight state as `ErrPayoutInFlight`. See
+  [`MONEY_FLOW.md`](./MONEY_FLOW.md#milestone-escrow-sequential-per-milestone-holds).
 
 ## Not Built / Next
 

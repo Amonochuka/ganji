@@ -180,6 +180,22 @@ In milestone mode there is **no single upfront deal hold**. Each milestone is it
 
 `completed` (if used) = approved/payout-pending, never paid; only `released` means money moved (terminal).
 
+> **Design note — transport timeout is not payment failure.** A payout call into
+> LNbits/LND is a remote call into a stateful Lightning node: a dropped gRPC
+> stream, HTTP timeout, or worker crash only means the caller lost visibility.
+> The node may have locked liquidity and dispatched an HTLC, or may never have
+> accepted the request. Never classify timeout/deadline-exceeded as a failed
+> payout, and never re-send solely from that inference. Separate transport
+> health from protocol state by persisting a deterministic outgoing payment
+> identity (`payment_hash`/label) and querying node state before retrying: LND
+> `TrackPaymentV2` by 32-byte `payment_hash`, Core Lightning `listpays` by caller
+> label. MPP makes this stricter because shards can remain in flight while other
+> shards fail and retry; terminal failure must come from the Lightning node's
+> payment state, not from the transport error. The inbound hold path already
+> follows this principle through LND accepted-hold verification; the outbound
+> payout path is the hardening target described in
+> [`KNOWN_ISSUES.md`](./KNOWN_ISSUES.md#residual-hardening-debt).
+
 ### Hold-Expiry Sweep (background, `LNBITS_HOLD_SWEEP_INTERVAL_SECONDS`, default 6 h)
 Reconciles stale open deals with LNbits. If LNbits reports
 `UNPAID`/`EXPIRED`/`CANCELLED` — the network already returned any funds —
