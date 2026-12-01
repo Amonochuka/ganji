@@ -110,7 +110,7 @@ Milestone statuses (from `ValidMilestoneTransitions` in `backend/internal/deals/
 - **Escrow mandatory:** a milestone with no hold (`checking_id`/`preimage_hash` absent) cannot be `released`/paid or advanced as paid — the canonical path errors with "no escrow hold (fund it first)".
 - **Canonical payout:** `ReleaseMilestone` is the only path to `released` (settle with `R` on Es + pay Fre directly, locked/idempotent with the durable payout-attempt marker; paid → no re-pay, failed → clear + retry, ambiguous/in-flight → `ErrPayoutInFlight`). `completed` = payout-pending, never paid.
 - **Approve vs reject:** approved → release; rejected (from `work_submitted`/`completed`) → **no auto-refund**, no `R` reveal, no settle/cancel/fail of the HTLC; hold stays → `disputed` for independent review. Operator `ResolveMilestone` reveals `R` to pay Fre (canonical) or cancels/waits expiry to refund Bob (`refund`, no `R`) idempotently.
-- **Exit (symmetric, freelancer or client):** pre-submission (`pending`/`awaiting_payment`/`funded`/`in_progress`) → cancel/refund the open hold (or expiry returns it), not paid to Fre; unfunded `pending` → `exited`, funded → `refunded`. Post-submission (`work_submitted`/`completed`/`rejected`) → no money moves, hold stays, milestone → `disputed` for review. Legacy single-hold exit follows the same rule.
+- **Exit (symmetric, freelancer or client):** pre-submission (`pending`/`awaiting_payment`/`funded`/`in_progress`) → cancel/refund the open hold (or expiry returns it), not paid to Fre; unfunded `pending` → `exited`, funded → `refunded`. Post-submission (`work_submitted`/`completed`/`rejected`) → no money moves, hold stays, milestone → `disputed` for review.
 
 ## Rules That Keep Money Honest
 

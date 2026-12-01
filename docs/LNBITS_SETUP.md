@@ -216,7 +216,7 @@ The client funds from their linked wallet (Bob/`polar-n3-Cl`) through public
 `POST /public/deals/:shareToken/fund` with
 `{wallet_url, wallet_key, milestone_id?}`. No JWT is required — the share token
 is the authorization. `milestone_id` is optional; omit it to fund the first
-open milestone (or the legacy deal-level hold).
+open milestone.
 
 The backend pays the hold invoice transiently using the wallet admin key, then
 requires the Es LND checker to confirm an accepted hold. Only after that does

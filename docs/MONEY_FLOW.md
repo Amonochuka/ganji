@@ -91,8 +91,7 @@ with a host; userinfo, query strings, and fragments are rejected, and there is
 no allowlist. `wallet_key` is transient — never stored or logged. `milestone_id`
 is optional; accepted-hold proof applies to milestone funding too, moving the
 milestone `awaiting_payment → funded → in_progress` (and the deal to `locked`)
-only after Es verification. Without it, the first unfunded milestone or the
-legacy deal-level hold is funded.
+only after Es verification. Without it, the first unfunded milestone is funded.
 
 ### Deferred: manual-pay mode
 
@@ -172,12 +171,12 @@ the original invoice expired mid-deal. Frozen after `released`/`refunded`.
 In milestone mode there is **no single upfront deal hold**. Each milestone is its own escrow leg:
 
 1. `CreateDealWithMilestones` — creates the deal + all milestones (`pending`), commits, then funds M1 only (`FundMilestone`: fresh preimage + `CreateHoldInvoice` for that milestone's amount). `deal.Invoice`/`deal.CheckingID` mirror M1 for compatibility. Later milestones stay `pending`/unfunded.
- 2. Client pays the M1 invoice — directly or via `POST /public/deals/:shareToken/fund` with optional `milestone_id` → accepted-hold verification on Es moves `awaiting_payment → funded → in_progress` (LNbits `paid=true` alone is not enough for public funding). `refreshMilestonePayment` runs on `SubmitWork`/public views, not the webhook. Milestone holds have per-milestone escrow/payout tracking fields (migration `000008`); the webhook reconciles deal-level holds only.
- 3. Freelancer submits the active milestone (`funded`/`in_progress` → `work_submitted`) with at least one deal-level artifact, same as the legacy flow; `awaiting_payment` blocks submit.
+ 2. Client pays the M1 invoice — directly or via `POST /public/deals/:shareToken/fund` with optional `milestone_id` → accepted-hold verification on Es moves `awaiting_payment → funded → in_progress` (LNbits `paid=true` alone is not enough for public funding). `refreshMilestonePayment` runs on `SubmitWork`, public views, freelancer polling, and the webhook via `CheckPayment`. Milestone holds have per-milestone escrow/payout tracking fields (migration `000008`).
+ 3. Freelancer submits the active milestone (`funded`/`in_progress` → `work_submitted`) with at least one deal-level artifact; `awaiting_payment` blocks submit.
   4. Client accepts the submitted milestone (`POST /public/deals/:shareToken/milestones/:milestoneID/accept-next`, client JWT + email match; refreshes the accepted hold on Es first) → `releaseMilestoneViaCanonicalPath` → `ReleaseMilestone` (see below) → `released` (paid). It does not fund or start the next milestone; fund M2 separately. Final milestone released → deal `released`.
  5. **Canonical payout (`ReleaseMilestone`)** — the only path to `released`/paid: lock + durable milestone payout-attempt commit, settle hold on Es, pay Fre directly, then re-lock/record `payout_checking_id` + `released`. Policy: confirmed paid → release without re-pay; confirmed failed after settled hold handled conservatively; ambiguous/in-flight/unknown → in-flight error. Hung payouts are reconciled by operator milestone reconcile (`confirm_payout`/`reset_payout`). **Escrow mandatory:** no hold → "fund it first" error; never marked paid.
  6. **Reject → independent review:** public reject (only from `work_submitted`/`completed`) does **not** reveal `R` and does **not** settle, cancel, or fail the HTLC; no auto-refund. Milestone → `disputed`, hold stays. Operator `POST /disputes/deals/:dealID/milestones/:milestoneID/resolve`: `release` → canonical `ReleaseMilestone` (arbiter reveals `R`, pays Fre) + advance sequence; `refund` → `CancelHold` + `refunded` (idempotent, no `R`; does not auto-fund next).
- 7. **Exit (symmetric):** pre-submission → cancel/refund the open hold(s) (or let expiry return them), not paid to Fre; post-submission → no money move, milestone → `disputed` (hold stays) for review. Refund never uses `R`. Legacy single-hold deals follow the same rule.
+ 7. **Exit (symmetric):** pre-submission → cancel/refund the open hold(s) (or let expiry return them), not paid to Fre; post-submission → no money move, milestone → `disputed` (hold stays) for review. Refund never uses `R`.
 
 `completed` (if used) = approved/payout-pending, never paid; only `released` means money moved (terminal).
 

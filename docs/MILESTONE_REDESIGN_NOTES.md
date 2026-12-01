@@ -47,7 +47,7 @@ Implications:
 - Don’t reuse the same action set/components without role-aware states; permissions and copy differ.
 
 ### 3) Payment/esccrow model (biggest risk)
-Legacy single-hold deals use **one hold invoice per deal** with release/refund of that hold. Milestone mode uses sequential per-milestone holds (see the decision below). Milestones introduce partial settlement needs:
+The earlier single-hold design used **one hold invoice per deal** with release/refund of that hold; that path has been removed. The current app uses sequential per-milestone holds (see the decision below). Milestones introduce partial settlement needs:
 - Pay milestone 1 but keep milestone 2 funded?
 - Release partial amounts from a single hold? (Lightning hold invoices don’t naturally support partial capture in the way fiat auth/capture does.)
 Possible approaches:
@@ -87,7 +87,7 @@ _Last updated: 2026-11-18 (branch `main`, post-`22c915b`; accepted-hold funding 
 ### Done
 - **Fresh migration (not in prod):** consolidated into `backend/migrations/000008_create_milestones_table.up.sql/.down.sql` only (legacy patch migration files harmonized into `000008`). Creates `milestones` with full per-milestone escrow/status columns (includes `disputed`) and makes `deals.preimage_hash`/`deals.invoice` nullable for milestone mode.
 - **Domain/repo:** `types.go`, `types_interfaces.go`, `repository.go`, `errors.go` — milestone statuses/transitions (incl. `disputed`), CRUD, escrow/payout tracking fields.
-- **Sequential escrow (core path wired):** `CreateDealWithMilestones` creates milestones, skips total upfront deal hold, **funds M1** (`FundMilestone` → hold invoice). Legacy single-hold flow preserved when `milestones` empty.
+- **Sequential escrow (core path wired):** `CreateDealWithMilestones` requires at least one milestone, creates milestones, skips total upfront deal hold, and **funds M1** (`FundMilestone` → hold invoice). The legacy single-hold flow has been removed.
 - **Accepted-hold funding (current):** public `FundDeal` pays the hold from a client-supplied linked wallet and locks the deal only after LND on Es verifies the accepted hold; `paid=true` alone is not enough, and a missing checker returns 503. Payout invoices are generated through `POST /deals/wallet/invoice`. Tests in `service_test.go` / `service_milestone_test.go` cover lock, refusal, checker requirement, and linked-wallet calls.
 - **Canonical payout path (`completed→released` enforced for escrow milestones):** `ReleaseMilestone` is the **only** path that settles hold + pays freelancer + marks `MilestoneReleased` (**money moved**). Locked/idempotent with conservative payout policy (durable intent; paid → no re-pay; failed → clear+retry; ambiguous/in-flight/unknown crash-window → `ErrPayoutInFlight`). `completed` (if used) = **approved/payout-pending, never paid**.
 - **Escrow mandatory + bypasses removed (`b8c2971`, hardened):** approve/accept-next route payouts through `releaseMilestoneViaCanonicalPath` → **escrow-backed milestones only** go to `ReleaseMilestone`. A milestone with **no escrow hold** is an explicit error (**“fund it first”**); it is **never** marked `released/paid` or advanced/finalized as paid. No ad-hoc `released` status writes for payouts. **Fund-next/finalize deal only when the target milestone is actually `released` (paid).** `disputed`/`rejected` blocks normal approve/accept-next (requires independent resolution).

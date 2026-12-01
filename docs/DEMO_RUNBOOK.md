@@ -181,6 +181,12 @@ curl -s http://localhost:8080/health
 ```
 Expect: `{"db":"connected","lnbits":"connected","status":"ok"}`
 
+> **Side note:** the API does not start PostgreSQL for you. If the backend exits
+> with `database unreachable after retries: dial tcp 127.0.0.1:5432: connect:
+> connection refused`, the Ganji Postgres container is stopped. Start it from
+> the repo root with `make db-up` (or `docker compose -f docker-compose.yml up -d
+> db`), wait for `pg_isready`, then rerun `go run ./cmd/api`.
+
 ### 1.5 Start Frontend (Next.js, port 3000)
 
 ```bash

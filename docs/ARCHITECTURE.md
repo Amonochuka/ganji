@@ -78,8 +78,8 @@ frontend/             Next.js app (out of scope here)
 | Milestone types/transitions | `backend/internal/deals/types.go` (`Milestone`, `ValidMilestoneTransitions`) |
 | Milestones migration (000008) | `backend/migrations/000008_create_milestones_table.up.sql` |
 
-Milestone mode is a second, sequential escrow inside the same `deals` module:
-`Service.CreateDealWithMilestones` → `FundMilestone` (M1) → `ReleaseMilestone` (canonical, idempotent) → `FundMilestone` (next). The webhook reconciles deal-level holds only; milestone holds are refreshed by public views and freelancer poll (`refreshMilestonePayment`) using the accepted-hold checker.
+Milestone mode is the only escrow path inside the same `deals` module:
+`Service.CreateDealWithMilestones` → `FundMilestone` (M1) → `ReleaseMilestone` (canonical, idempotent) → `FundMilestone` (next). The webhook calls `CheckPayment`, which refreshes milestone holds via `refreshMilestonePayment` and the accepted-hold checker; public views and freelancer polling use the same refresh path.
 
 ## Design Constants
 
