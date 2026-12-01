@@ -54,6 +54,12 @@ history rather than active blockers:
 - Slug generation transliterates accents, then uses a random suffix (up to five
   attempts); non-ASCII names fall back to a deterministic short hash.
 
+### Issue 6: Split CV entries per milestone (not yet implemented)
+
+- **Files involved**: Database (`cv_entries` or `cv_anchor` table), `backend/internal/cv/repository.go` (`ListEntries`/`GetEntryForVerify`), `frontend/src/app/cv/[slug]/verify/[entryId]/page.tsx` (plus related list pages)
+- **What it does**: Ensures each CV anchor renders its individual milestone amount (e.g., 100 sats, 150 sats, 50 sats) alongside its milestone title/order instead of repeating the combined deal total on every row
+- **Status**: Not yet implemented. Requires linking each CV entry/anchor to `milestone_id` so each milestone displays its own `amount_sats` rather than aggregating the deal total across every entry.
+
 ### Residual Hardening Debt
 
 - `backend/migrations/000003_create_deals_table.up.sql` still contains the
