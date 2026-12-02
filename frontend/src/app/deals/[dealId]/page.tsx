@@ -645,9 +645,29 @@ export default function DealDetailPage() {
       : effectiveEscrowStatus === "work_submitted"
         ? `${milestoneHoldPrefix}work submitted. Funds remain held in escrow while you review and approve payout.`
         : `${milestoneHoldPrefix}work under review. Funds remain held in escrow while the client decides.`;
+  const fundedMilestoneTotal = milestones.reduce(
+    (sum, m) =>
+      [
+        "funded",
+        "in_progress",
+        "work_submitted",
+        "completed",
+        "disputed",
+        "rejected",
+        "released",
+      ].includes(m.status)
+        ? sum + m.amount_sats
+        : sum,
+    0,
+  );
   const canRotateLink = isFreelancer;
   const canUpdatePayeeInvoice =
     isFreelancer && deal.status !== "released" && deal.status !== "refunded";
+  const canRequestAssistance =
+    isFreelancer &&
+    ["awaiting_payment", "work_submitted", "reviewing", "disputed"].includes(
+      deal.status,
+    );
   const targetPayeeMilestone =
     openWorkMilestone ??
     milestones.find((milestone) =>
@@ -762,23 +782,17 @@ export default function DealDetailPage() {
                   <div>
                     <dt className="text-ink-500">Total amount</dt>
                     <dd className="font-mono text-lg font-medium text-ink-100 mono-tabular">
-                      {formatCurrency(
-                        milestones.reduce(
-                          (sum, m) => {
-                            if (
-                              !["released", "refunded", "exited"].includes(
-                                m.status,
-                              )
-                            ) {
-                              return sum + m.amount_sats
-                            }
-                            return sum
-                          },
-                          0,
-                        ),
-                      )}
+                      {formatCurrency(deal.amount_sats)}
                     </dd>
                   </div>
+                  {milestones.length > 0 && (
+                    <div>
+                      <dt className="text-ink-500">Funded total</dt>
+                      <dd className="font-mono text-lg font-medium text-ink-100 mono-tabular">
+                        {formatCurrency(fundedMilestoneTotal)}
+                      </dd>
+                    </div>
+                  )}
                   {!isTerminalDeal && displayMilestone && (
                     <div>
                       <dt className="text-ink-500">Current milestone</dt>
@@ -1123,12 +1137,14 @@ export default function DealDetailPage() {
                             Exit Deal
                           </Button>
                         )}
-                    {isFreelancer && (
+                    {canRequestAssistance && (
                       <Button
                         variant="outline"
                         onClick={() => {
                           const reason = prompt("Reason for requesting operator assistance (required):");
                           if (!reason?.trim()) return;
+                          setActionError(null);
+                          setNotice(null);
                           setActionLoading("request assistance");
                           api.requestAssist(dealId, tokens.access_token, reason.trim()).then(() => {
                             setActionLoading(null);
