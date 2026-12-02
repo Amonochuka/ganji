@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { api, type DealView } from "@/lib/api/api-client";
+import { api, type DealView, type OperatorAssist } from "@/lib/api/api-client";
 import { getMilestoneStatusClass, getMilestoneStatusLabel } from "@/app/deals/[dealId]/deal-ui";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatCurrency } from "@/lib/utils/format";
@@ -13,6 +13,7 @@ export default function OperatorDisputesPage() {
   const router = useRouter();
   const { tokens, user, isLoading: authLoading } = useAuth();
   const [disputes, setDisputes] = useState<DealView[]>([]);
+  const [assists, setAssists] = useState<OperatorAssist[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -35,12 +36,38 @@ export default function OperatorDisputesPage() {
     try {
       setIsLoading(true);
       setError(null);
-      const res = await api.listDisputes(tokens.access_token);
-      setDisputes(res.disputes);
+      const [disputeRes, assistRes] = await Promise.all([
+        api.listDisputes(tokens.access_token),
+        api.listAssists(tokens.access_token),
+      ]);
+      setDisputes(disputeRes.disputes);
+      setAssists(assistRes.assists ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load disputes");
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  async function handleResolveAssist(assistId: string, resolution: "release" | "refund") {
+    if (!tokens) return;
+    if (
+      resolution === "release" &&
+      !window.confirm(
+        "Confirm the client was notified and had a reasonable window to respond (or hold expiry is imminent) before releasing escrow to the freelancer?",
+      )
+    ) {
+      return;
+    }
+    setActionLoading("assist-" + assistId + resolution);
+    setError(null);
+    try {
+      await api.resolveAssist(assistId, resolution, tokens.access_token);
+      await fetchDisputes();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Assist resolve failed");
+    } finally {
+      setActionLoading(null);
     }
   }
 
@@ -204,6 +231,76 @@ export default function OperatorDisputesPage() {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          <h2 className="font-display text-2xl font-semibold text-ink-100 mt-12 mb-4">
+            Freelancer Assistance Requests
+          </h2>
+          {assists.length === 0 ? (
+            <div className="vault-card p-6 text-center text-ink-500">
+              No operator assistance requests.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {assists.map((a) => (
+                <div key={a.id} className="vault-card p-6 vault-seam">
+                  <div className="flex flex-wrap items-start justify-between gap-4 mb-2">
+                    <div>
+                      <Link
+                        href={`/deals/${a.deal_id}`}
+                        className="font-mono text-sm text-gold-400 hover:underline"
+                      >
+                        Deal {a.deal_id}
+                      </Link>
+                      <p className="text-xs text-ink-500 font-mono mt-1">
+                        Requested {new Date(a.created_at).toLocaleString()}
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium border ${
+                        a.status === "pending"
+                          ? "bg-yellow-600/20 text-yellow-400 border-yellow-600/30"
+                          : "bg-green-600/20 text-green-400 border-green-600/30"
+                      }`}
+                    >
+                      {a.status}
+                    </span>
+                  </div>
+                  <p className="text-sm text-ink-200 mb-3">{a.reason}</p>
+                  {a.status === "pending" ? (
+                    <div className="space-y-2">
+                      <p className="text-xs text-ink-400">
+                        The client was notified when this request was submitted. Verify client response or hold expiry before releasing.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => handleResolveAssist(a.id, "release")}
+                          disabled={!!actionLoading}
+                          isLoading={actionLoading === "assist-" + a.id + "release"}
+                        >
+                          Release to freelancer
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => handleResolveAssist(a.id, "refund")}
+                          disabled={!!actionLoading}
+                          isLoading={actionLoading === "assist-" + a.id + "refund"}
+                        >
+                          Refund to client
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-ink-500 font-mono">
+                      Resolved{a.resolved_by ? ` by ${a.resolved_by}` : ""}
+                      {a.resolved_at ? ` at ${new Date(a.resolved_at).toLocaleString()}` : ""}
+                    </p>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>

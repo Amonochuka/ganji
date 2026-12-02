@@ -87,6 +87,13 @@ func (s *Service) MilestoneMoved(_ context.Context, deal *deals.Deal, fromOrder,
 	})
 }
 
+// AssistRequested notifies both parties when a freelancer asks an operator to review a deal.
+func (s *Service) AssistRequested(_ context.Context, deal *deals.Deal, reason string) {
+	s.notifyBoth(deal, func(ctx context.Context, to, name string) error {
+		return s.SendAssistRequested(ctx, to, name, deal.Title, reason, deal.ID)
+	})
+}
+
 // notifyBoth sends the notification to both freelancer and client.
 func (s *Service) notifyBoth(deal *deals.Deal, send func(context.Context, string, string) error) {
 	if !s.Enabled() || s.users == nil {
@@ -199,6 +206,19 @@ func (s *Service) SendMilestoneMoved(ctx context.Context, freelancerEmail, freel
 	textBody := milestoneMovedText(freelancerName, dealTitle, dealID, s.frontendURL(), fromOrder, toOrder)
 
 	return s.send(ctx, freelancerEmail, subject, textBody, htmlBody)
+}
+
+// SendAssistRequested notifies a deal participant that operator assistance was requested.
+func (s *Service) SendAssistRequested(ctx context.Context, recipientEmail, recipientName, dealTitle, reason, dealID string) error {
+	if !s.Enabled() {
+		return nil
+	}
+
+	subject := fmt.Sprintf("🛟 Operator Assistance Requested — \"%s\"", dealTitle)
+	htmlBody := assistRequestedHTML(recipientName, dealTitle, reason, dealID, s.frontendURL())
+	textBody := assistRequestedText(recipientName, dealTitle, reason, dealID, s.frontendURL())
+
+	return s.send(ctx, recipientEmail, subject, textBody, htmlBody)
 }
 
 func (s *Service) send(ctx context.Context, to, subject, textBody, htmlBody string) error {
@@ -664,4 +684,55 @@ View deal: %s/deals/%s
 Deal ID: %s
 Time: %s
 `, name, title, fromOrder, toOrder, frontendURL, dealID, dealID, time.Now().Format("Jan 2, 2006 15:04 MST"))
+}
+
+func assistRequestedHTML(name, title, reason, dealID, frontendURL string) string {
+	tmpl := `
+<!DOCTYPE html>
+<html>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+  <div style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); padding: 30px; border-radius: 12px 12px 0 0; text-align: center;">
+    <h1 style="color: white; margin: 0; font-size: 24px;">🛟 Assistance Requested</h1>
+  </div>
+  <div style="background: #f9fafb; padding: 30px; border-radius: 0 0 12px 12px; border: 1px solid #e5e7eb; border-top: none;">
+    <p>Hi {{.Name}},</p>
+    <p>Operator assistance has been requested on the deal <strong>{{.Title}}</strong>.</p>
+    <div style="background: white; padding: 20px; border-radius: 8px; border-left: 4px solid #f59e0b; margin: 20px 0;">
+      <p style="margin: 0;"><strong>Reason:</strong> {{.Reason}}</p>
+    </div>
+    <p>Please review the deal status and respond before an operator resolves the request.</p>
+    <p style="text-align: center; margin: 30px 0;">
+      <a href="{{.FrontendURL}}/deals/{{.DealID}}" style="background: #f59e0b; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600;">View Deal</a>
+    </p>
+    <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;">
+    <p style="font-size: 12px; color: #9ca3af;">Deal ID: {{.DealID}} • {{.Time}}</p>
+  </div>
+</body>
+</html>
+`
+	data := map[string]string{
+		"Name":        name,
+		"Title":       title,
+		"Reason":      reason,
+		"DealID":      dealID,
+		"FrontendURL": frontendURL,
+		"Time":        time.Now().Format("Jan 2, 2006 15:04 MST"),
+	}
+	return renderTemplate(tmpl, data)
+}
+
+func assistRequestedText(name, title, reason, dealID, frontendURL string) string {
+	return fmt.Sprintf(`Hi %s,
+
+Operator assistance has been requested on the deal "%s".
+
+Reason: %s
+
+Please review the deal status and respond before an operator resolves the request.
+
+View deal: %s/deals/%s
+
+Deal ID: %s
+Time: %s
+`, name, title, reason, frontendURL, dealID, dealID, time.Now().Format("Jan 2, 2006 15:04 MST"))
 }

@@ -12,39 +12,42 @@ const (
 	maxAssistReasonChars = 2000
 )
 
-// RequestAssist submits a assistance request from a freelancer for a deal.
-// The deal must be in a state where the freelancer can request operator help.
-// This is independent of the client exit flow.
-func (s *Service) RequestAssist(ctx context.Context, dealID, freelancerID, reason string) error {
+// RequestAssist submits an assistance request from a freelancer for a deal.
+// The deal must be non-terminal and have no pending assistance request.
+// Notifies deal participants so the client is aware before operator review.
+func (s *Service) RequestAssist(ctx context.Context, dealID, freelancerID, reason string) (*OperatorAssist, error) {
 	if strings.TrimSpace(reason) == "" {
-		return fmt.Errorf("%w: reason is required", ErrInvalidInput)
+		return nil, fmt.Errorf("%w: reason is required", ErrInvalidInput)
 	}
 	if len(reason) > maxAssistReasonChars {
-		return fmt.Errorf("%w: reason must be at most %d characters", ErrInvalidInput, maxAssistReasonChars)
+		return nil, fmt.Errorf("%w: reason must be at most %d characters", ErrInvalidInput, maxAssistReasonChars)
 	}
 
-	// Verify the freelancer is associated with this deal
 	deal, err := s.repo.GetDealByID(ctx, dealID)
 	if err != nil {
-		return fmt.Errorf("getting deal: %w", err)
+		return nil, fmt.Errorf("getting deal: %w", err)
 	}
 	if deal.FreelancerID != freelancerID {
-		return fmt.Errorf("%w: freelancer is not associated with this deal", ErrForbidden)
+		return nil, fmt.Errorf("%w: freelancer is not associated with this deal", ErrForbidden)
 	}
 
-	// Verify the deal is in a state where assistance can be requested
-	// Allowed deal statuses: awaiting_payment, work_submitted, reviewing, disputed
-	allowedDealStatuses := map[Status]bool{
-		StatusAwaitingPayment: true,
-		StatusWorkSubmitted:   true,
-		StatusReviewing:       true,
-		StatusDisputed:        true,
-	}
-	if !allowedDealStatuses[deal.Status] {
-		return fmt.Errorf("%w: assistance cannot be requested for deal in %s status", ErrInvalidInput, string(deal.Status))
+	// Allow all open deal statuses (including locked, where refund/exit help may be needed).
+	switch deal.Status {
+	case StatusReleased, StatusRefunded:
+		return nil, fmt.Errorf("%w: assistance cannot be requested for deal in %s status", ErrInvalidInput, string(deal.Status))
 	}
 
-	now := time.Now()
+	existing, err := s.repo.ListOperatorAssists(ctx, dealID, freelancerID)
+	if err != nil {
+		return nil, fmt.Errorf("checking existing operator assists: %w", err)
+	}
+	for i := range existing {
+		if existing[i].Status == AssistStatusPending {
+			return nil, fmt.Errorf("%w: an assistance request is already pending for this deal", ErrInvalidInput)
+		}
+	}
+
+	now := time.Now().UTC()
 	assist := &OperatorAssist{
 		DealID:       dealID,
 		FreelancerID: freelancerID,
@@ -54,11 +57,12 @@ func (s *Service) RequestAssist(ctx context.Context, dealID, freelancerID, reaso
 	}
 
 	if err := s.repo.CreateOperatorAssist(ctx, assist); err != nil {
-		return fmt.Errorf("creating operator assist: %w", err)
+		return nil, fmt.Errorf("creating operator assist: %w", err)
 	}
 
-	log.Printf("Operator assist requested by freelancer %s for deal %s: %s", freelancerID, dealID, reason)
-	return nil
+	s.notifyAssistRequested(deal, assist.Reason)
+	log.Printf("Operator assist requested by freelancer %s for deal %s: %s", freelancerID, dealID, assist.Reason)
+	return assist, nil
 }
 
 func selectAssistMilestone(milestones []Milestone, includeAwaiting bool) *Milestone {

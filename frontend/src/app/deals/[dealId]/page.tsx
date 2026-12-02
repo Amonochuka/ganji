@@ -664,10 +664,7 @@ export default function DealDetailPage() {
   const canUpdatePayeeInvoice =
     isFreelancer && deal.status !== "released" && deal.status !== "refunded";
   const canRequestAssistance =
-    isFreelancer &&
-    ["awaiting_payment", "work_submitted", "reviewing", "disputed"].includes(
-      deal.status,
-    );
+    isFreelancer && !["released", "refunded"].includes(deal.status);
   const targetPayeeMilestone =
     openWorkMilestone ??
     milestones.find((milestone) =>

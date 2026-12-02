@@ -200,7 +200,7 @@ export const api = {
   },
 
   requestAssist(dealId: string, token: string, reason: string) {
-    return this.post<{ assist: OperatorAssist }>(`/deals/${dealId}/assist`, { reason }, token);
+    return this.post<{ message: string; assist: OperatorAssist }>(`/deals/${dealId}/assist`, { reason }, token);
   },
 
   // Auth
@@ -224,6 +224,15 @@ export const api = {
 
   resolveDispute(dealId: string, resolution: "release" | "refund", token: string) {
     return this.post<{ message: string; deal: DealView }>(`/disputes/${dealId}/resolve`, { resolution }, token);
+  },
+
+  listAssists(token: string, dealId?: string) {
+    const query = dealId ? `?deal_id=${encodeURIComponent(dealId)}` : "";
+    return this.get<{ assists: OperatorAssist[] }>(`/assists${query}`, token);
+  },
+
+  resolveAssist(assistId: string, resolution: "release" | "refund", token: string) {
+    return this.post<{ message: string }>(`/assists/${assistId}/resolve`, { resolution }, token);
   },
 
   reconcileMilestonePayout(dealId: string, milestoneId: string, action: "confirm_payout" | "reset_payout", payoutCheckingId: string | undefined, token: string) {

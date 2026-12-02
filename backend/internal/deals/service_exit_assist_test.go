@@ -280,3 +280,55 @@ func TestResolveAssistEndpointPersistsOperatorAndMapsErrors(t *testing.T) {
 		t.Fatalf("expected 404 for missing assist, got %d: %s", missingResp.Code, missingResp.Body.String())
 	}
 }
+
+type fakeAssistNotifier struct {
+	assistCalls int
+	lastReason  string
+	lastDealID  string
+}
+
+func (f *fakeAssistNotifier) PaymentLocked(context.Context, *Deal)          {}
+func (f *fakeAssistNotifier) DealDisputed(context.Context, *Deal)           {}
+func (f *fakeAssistNotifier) DealReleased(context.Context, *Deal)           {}
+func (f *fakeAssistNotifier) DealRefunded(context.Context, *Deal)           {}
+func (f *fakeAssistNotifier) DealExited(context.Context, *Deal)             {}
+func (f *fakeAssistNotifier) MilestoneMoved(context.Context, *Deal, int, int) {}
+func (f *fakeAssistNotifier) AssistRequested(_ context.Context, deal *Deal, reason string) {
+	f.assistCalls++
+	f.lastDealID = deal.ID
+	f.lastReason = reason
+}
+
+func TestRequestAssistNotifiesDeduplicatesAndAllowsLockedDeals(t *testing.T) {
+	repo := newFakeDealRepo()
+	deal := &Deal{
+		ID:           "deal-1",
+		FreelancerID: "freelancer-1",
+		ClientEmail:  "client@example.com",
+		AmountSats:   1000,
+		Status:       StatusLocked,
+	}
+	repo.deals[deal.ID] = deal
+	notifier := &fakeAssistNotifier{}
+	service := NewService(repo, nil, WithNotifier(notifier))
+
+	assist, err := service.RequestAssist(context.Background(), deal.ID, "freelancer-1", "  client unresponsive  ")
+	if err != nil {
+		t.Fatalf("expected RequestAssist on locked deal to succeed, got %v", err)
+	}
+	if assist.Status != AssistStatusPending || assist.Reason != "client unresponsive" {
+		t.Fatalf("unexpected assist: %+v", assist)
+	}
+	if notifier.assistCalls != 1 || notifier.lastDealID != deal.ID || notifier.lastReason != "client unresponsive" {
+		t.Fatalf("expected AssistRequested notification, got %+v", notifier)
+	}
+
+	if _, err := service.RequestAssist(context.Background(), deal.ID, "freelancer-1", "duplicate request"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for duplicate pending assist, got %v", err)
+	}
+
+	deal.Status = StatusReleased
+	if _, err := service.RequestAssist(context.Background(), deal.ID, "freelancer-1", "after release"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput on released deal, got %v", err)
+	}
+}

@@ -31,3 +31,9 @@ func (s *Service) notifyMilestoneMoved(deal *Deal, fromOrder, toOrder int) {
 		s.notifier.MilestoneMoved(context.Background(), deal, fromOrder, toOrder)
 	}
 }
+
+func (s *Service) notifyAssistRequested(deal *Deal, reason string) {
+	if s.notifier != nil {
+		s.notifier.AssistRequested(context.Background(), deal, reason)
+	}
+}

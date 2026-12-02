@@ -19,7 +19,8 @@ func (h *Handler) RequestAssist(c *gin.Context) {
 	}
 
 	freelancerID := c.GetString("userID")
-	if err := h.service.RequestAssist(c.Request.Context(), dealID, freelancerID, req.Reason); err != nil {
+	assist, err := h.service.RequestAssist(c.Request.Context(), dealID, freelancerID, req.Reason)
+	if err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidInput):
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -33,7 +34,10 @@ func (h *Handler) RequestAssist(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusAccepted, gin.H{"message": "assistance request submitted. an operator will review and respond."})
+	c.JSON(http.StatusAccepted, gin.H{
+		"message": "assistance request submitted. an operator will review and respond.",
+		"assist":  assist,
+	})
 }
 
 // ResolveAssist handles operator resolution of an assistance request.

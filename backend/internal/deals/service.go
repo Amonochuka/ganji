@@ -35,6 +35,7 @@ type DealNotifier interface {
 	DealRefunded(ctx context.Context, deal *Deal)
 	DealExited(ctx context.Context, deal *Deal)                             // client exited the deal
 	MilestoneMoved(ctx context.Context, deal *Deal, fromOrder, toOrder int) // client moved to next milestone
+	AssistRequested(ctx context.Context, deal *Deal, reason string)         // freelancer requested operator assistance
 }
 
 // maxDisputeReasonRunes caps how much the client can write when raising a
