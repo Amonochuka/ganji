@@ -141,6 +141,7 @@ type fakeDealRepo struct {
 	deals       map[string]*Deal
 	artifacts   map[string][]Artifact
 	milestones  map[string]*Milestone
+	assists     map[string]*OperatorAssist
 	getDealErr  error
 	updateErr   error
 	createErr   error
@@ -161,6 +162,7 @@ func newFakeDealRepo() *fakeDealRepo {
 		deals:      map[string]*Deal{},
 		artifacts:  map[string][]Artifact{},
 		milestones: map[string]*Milestone{},
+		assists:    map[string]*OperatorAssist{},
 	}
 }
 
@@ -1288,21 +1290,43 @@ func (f *fakeDealRepo) DeleteMilestone(ctx context.Context, milestoneID string) 
 
 func (f *fakeDealRepo) CreateOperatorAssist(ctx context.Context, assist *OperatorAssist) error {
 	if assist.ID == "" {
-		assist.ID = "assist-1"
+		assist.ID = fmt.Sprintf("assist-%d", len(f.assists)+1)
 	}
+	cp := *assist
+	f.assists[assist.ID] = &cp
 	return nil
 }
 
 func (f *fakeDealRepo) GetOperatorAssist(ctx context.Context, assistID string) (*OperatorAssist, error) {
-	return nil, ErrOperatorAssistNotFound
+	a, ok := f.assists[assistID]
+	if !ok {
+		return nil, ErrOperatorAssistNotFound
+	}
+	cp := *a
+	return &cp, nil
 }
 
 func (f *fakeDealRepo) UpdateOperatorAssist(ctx context.Context, assist *OperatorAssist) error {
+	if _, ok := f.assists[assist.ID]; !ok {
+		return ErrOperatorAssistNotFound
+	}
+	cp := *assist
+	f.assists[assist.ID] = &cp
 	return nil
 }
 
 func (f *fakeDealRepo) ListOperatorAssists(ctx context.Context, dealID, freelancerID string) ([]OperatorAssist, error) {
-	return []OperatorAssist{}, nil
+	out := []OperatorAssist{}
+	for _, a := range f.assists {
+		if dealID != "" && a.DealID != dealID {
+			continue
+		}
+		if freelancerID != "" && a.FreelancerID != freelancerID {
+			continue
+		}
+		out = append(out, *a)
+	}
+	return out, nil
 }
 
 func TestFundDealLocksAfterAcceptedHold(t *testing.T) {
