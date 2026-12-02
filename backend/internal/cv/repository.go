@@ -78,7 +78,7 @@ func (r *Repository) ListEntries(ctx context.Context, slug string) ([]Entry, err
 			cv.ots_proof,
 			cv.ots_submitted_at,
 			cv.ots_confirmed_at,
-			d.verified_at,
+			COALESCE(m.completed_at, d.verified_at) AS verified_at,
 			cv.created_at
 		FROM cv_entries cv
 		JOIN artifacts a ON a.id = cv.artifact_id
@@ -86,9 +86,11 @@ func (r *Repository) ListEntries(ctx context.Context, slug string) ([]Entry, err
 		LEFT JOIN milestones m ON m.id = a.milestone_id
 		JOIN users u ON u.id = d.freelancer_id
 		WHERE u.slug = $1
-		  AND d.status = 'released'
-		  AND (a.milestone_id IS NULL OR m.status = 'released')
-		ORDER BY d.verified_at DESC, cv.created_at DESC;
+		  AND (
+		  	(a.milestone_id IS NOT NULL AND m.status = 'released')
+		  	OR (a.milestone_id IS NULL AND d.status = 'released')
+		  )
+		ORDER BY COALESCE(m.completed_at, d.verified_at) DESC, cv.created_at DESC;
 	`
 	rows, err := r.q.QueryContext(ctx, query, slug)
 	if err != nil {
@@ -148,8 +150,10 @@ const releasedArtifactSelector = `
 		JOIN deals d ON d.id = a.deal_id
 		LEFT JOIN milestones m ON m.id = a.milestone_id
 		WHERE d.freelancer_id = $1
-		  AND d.status = 'released'
-		  AND (a.milestone_id IS NULL OR m.status = 'released')
+		  AND (
+		  	(a.milestone_id IS NOT NULL AND m.status = 'released')
+		  	OR (a.milestone_id IS NULL AND d.status = 'released')
+		  )
 		  AND NOT EXISTS (
 		  	SELECT 1 FROM cv_entries cv WHERE cv.artifact_id = a.id
 		  )
@@ -217,9 +221,11 @@ func (r *Repository) UpdateAnchorOTS(ctx context.Context, artifactID string, pro
 
 func (r *Repository) CountReleasedDeals(ctx context.Context, freelancerID string) (int, error) {
 	query := `
-		SELECT COUNT(*)
-		FROM deals
-		WHERE freelancer_id = $1 AND status = 'released';
+		SELECT COUNT(DISTINCT d.id)
+		FROM deals d
+		LEFT JOIN milestones m ON m.deal_id = d.id
+		WHERE d.freelancer_id = $1
+		  AND (d.status = 'released' OR m.status = 'released');
 	`
 	var n int
 	if err := r.q.QueryRowContext(ctx, query, freelancerID).Scan(&n); err != nil {
@@ -251,7 +257,7 @@ func (r *Repository) GetEntryForVerify(ctx context.Context, entryID, slug string
 			COALESCE(a.milestone_id::text, '') AS milestone_id,
 			COALESCE(m.title, '') AS milestone_title,
 			COALESCE(m."order", 0) AS milestone_order,
-			d.verified_at
+			COALESCE(m.completed_at, d.verified_at) AS verified_at
 		FROM cv_entries cv
 		JOIN artifacts a ON a.id = cv.artifact_id
 		JOIN deals d ON d.id = a.deal_id
@@ -259,8 +265,10 @@ func (r *Repository) GetEntryForVerify(ctx context.Context, entryID, slug string
 		JOIN users u ON u.id = d.freelancer_id
 		WHERE cv.id = $1
 		  AND u.slug = $2
-		  AND d.status = 'released'
-		  AND (a.milestone_id IS NULL OR m.status = 'released');
+		  AND (
+		  	(a.milestone_id IS NOT NULL AND m.status = 'released')
+		  	OR (a.milestone_id IS NULL AND d.status = 'released')
+		  );
 	`
 	rec := entryRecord{}
 	verifiedAt := sql.NullTime{}
