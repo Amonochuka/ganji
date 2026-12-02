@@ -44,6 +44,8 @@ funding changes — several notes below are historical and reflect the older
 | 35 | Assist requests lacked client notification, duplicate-pending guard, and operator UI queue/actions | 2026-12-02 (commit `c0c2f51`) |
 | 36 | Dead legacy deal-status endpoints (`PATCH /deals/:dealID/status`, `ValidTransitions`, unused repo/client methods) | 2026-12-02 (commit `31c6935`) |
 | 37 | Outbound payout ambiguity on `PayInvoice` timeouts/crash windows resolved with `payout_payment_hash` persistence + LND `TrackPaymentV2` (`/v2/router/track/{payment_hash}`) | 2026-12-02 (commit `f4d1083`) |
+| 38 | Milestone handler mapped `ErrInvalidTransition` to 500, `UpdateMilestone` omitted updated `milestone`, freelancer refresh button read `Check Freelancer Status`, and frontend BOLT-11 validation rejected uppercase prefixes | 2026-12-02 (commit `42c9426`) |
+| 39 | Unused deal-level escrow columns (`deals.preimage`, `preimage_hash`, `invoice`, `checking_id`), `GetDealByCheckingID`, `UpdateStatusIfCurrent`, legacy webhook fallback, and zero-milestone UI branches removed; `DealView.PreimageHash` mirrored from active milestone while keeping `deals.payee_invoice` M1 fallback | 2026-12-02 (commits `43757c4`, `9467dce`) |
 
 ## Remaining Issues
 
@@ -70,28 +72,6 @@ history rather than active blockers:
 
 ### Residual Hardening Debt
 
-- **Legacy `deals` escrow columns cleanup (scheduled next):**
-  `backend/migrations/000003_create_deals_table.up.sql` still has
-  `preimage_hash`, `preimage`, `invoice`, and `checking_id` (plus
-  `GetDealByCheckingID` / `UpdateStatusIfCurrent` in `repository_deals.go` and
-  `!hasMilestones` / `milestones.length === 0` UI fallbacks). All live escrow
-  flows already use `milestones.*`. Best approach:
-  1. Keep `deals.payee_invoice` as the `POST /deals` M1 default fallback.
-  2. Mirror `ActiveMilestone(ms).PreimageHash` onto `DealView.PreimageHash` in
-     `dealViewWithMilestones` so the authenticated `Deal Details` card shows the
-     active milestone's hold hash (while `PublicDeal` continues omitting it).
-  3. Drop `deals.preimage`, `deals.preimage_hash`, `deals.invoice`,
-     `deals.checking_id`, `GetDealByCheckingID`, `UpdateStatusIfCurrent`, the
-     legacy `webhook` fallback, and zero-milestone UI fallbacks.
-- **Minor QA items (scheduled next):**
-  1. `handler_milestones.go` (`CreateMilestone` / `UpdateMilestone`) should map
-     `ErrInvalidTransition` to HTTP `400` instead of `500`, and `UpdateMilestone`
-     should return the updated `milestone`.
-  2. Authenticated client view on `/deals/[dealId]` should expose `Exit Deal`
-     (matching `POST /deals/:dealID/exit`), and the freelancer refresh button
-     should not be labeled `Check Freelancer Status`.
-  3. Frontend BOLT-11 prefix checks (`deals/new` and `deals/[dealId]`) should
-     accept case-insensitive `lnbc`/`lntb`/`lntbs` invoices.
 - The in-process rate limiter assumes a single backend replica. Horizontal
   scaling requires a shared Redis/SQL-backed limiter.
 - `internal/websocket/` is still a stub and no WebSocket route is mounted, so
