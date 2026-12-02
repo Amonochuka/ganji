@@ -18,7 +18,7 @@ func (h *Handler) RequestAssist(c *gin.Context) {
 		return
 	}
 
-	freelancerID := c.MustGet("user_id").(string)
+	freelancerID := c.GetString("userID")
 	if err := h.service.RequestAssist(c.Request.Context(), dealID, freelancerID, req.Reason); err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidInput):
@@ -47,16 +47,16 @@ func (h *Handler) ResolveAssist(c *gin.Context) {
 		return
 	}
 
-	resolvedBy := c.MustGet("user_id").(string)
+	resolvedBy := c.GetString("email")
+	if resolvedBy == "" {
+		resolvedBy = c.GetString("userID")
+	}
 	if err := h.service.ResolveAssist(c.Request.Context(), assistID, req.Resolution, resolvedBy); err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidInput):
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		case errors.Is(err, ErrOperatorAssistNotFound):
+		if errors.Is(err, ErrOperatorAssistNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "assistance request not found"})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+			return
 		}
+		respondArbitrationError(c, err)
 		return
 	}
 

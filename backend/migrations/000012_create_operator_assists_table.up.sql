@@ -5,7 +5,8 @@ CREATE TABLE operator_assists (
     reason TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    resolved_at TIMESTAMPTZ
+    resolved_at TIMESTAMPTZ,
+    resolved_by TEXT
 );
 
 CREATE INDEX idx_operator_assists_deal_id ON operator_assists(deal_id);

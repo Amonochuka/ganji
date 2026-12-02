@@ -61,6 +61,24 @@ func (s *Service) RequestAssist(ctx context.Context, dealID, freelancerID, reaso
 	return nil
 }
 
+func selectAssistMilestone(milestones []Milestone, includeAwaiting bool) *Milestone {
+	for i := range milestones {
+		m := &milestones[i]
+		if m.PreimageHash == "" && m.CheckingID == "" {
+			continue
+		}
+		switch m.Status {
+		case MilestoneFunded, MilestoneInProgress, MilestoneWorkSubmitted, MilestoneCompleted, MilestoneDisputed, MilestoneRejected:
+			return m
+		case MilestoneAwaitingPayment:
+			if includeAwaiting {
+				return m
+			}
+		}
+	}
+	return nil
+}
+
 // ResolveAssist resolves an operator assistance request.
 // resolution: "release" → releases the milestone hold and pays freelancer
 //
@@ -68,6 +86,10 @@ func (s *Service) RequestAssist(ctx context.Context, dealID, freelancerID, reaso
 func (s *Service) ResolveAssist(ctx context.Context, assistID, resolution, resolvedBy string) error {
 	if resolution != "release" && resolution != "refund" {
 		return fmt.Errorf("%w: invalid resolution type, must be 'release' or 'refund'", ErrInvalidInput)
+	}
+	resolvedBy = strings.TrimSpace(resolvedBy)
+	if resolvedBy == "" {
+		return fmt.Errorf("%w: resolvedBy is required", ErrInvalidInput)
 	}
 
 	assist, err := s.repo.GetOperatorAssist(ctx, assistID)
@@ -79,66 +101,61 @@ func (s *Service) ResolveAssist(ctx context.Context, assistID, resolution, resol
 		return fmt.Errorf("%w: assist is already resolved", ErrInvalidInput)
 	}
 
-	// Find the deal
 	deal, err := s.repo.GetDealByID(ctx, assist.DealID)
 	if err != nil {
 		return fmt.Errorf("getting deal: %w", err)
 	}
 
+	milestones, err := s.repo.GetMilestonesByDeal(ctx, assist.DealID)
+	if err != nil {
+		return fmt.Errorf("listing milestones: %w", err)
+	}
+
+	now := time.Now().UTC()
+
 	switch resolution {
 	case "release":
-		// Release the milestone and pay the freelancer
-		// Find the active milestone (not released/refunded/exited)
-		milestones, err := s.repo.GetMilestonesByDeal(ctx, assist.DealID)
-		if err != nil {
-			return fmt.Errorf("listing milestones: %w", err)
-		}
-
-		var activeMilestone *Milestone
-		for _, m := range milestones {
-			if m.Status != MilestoneReleased && m.Status != MilestoneRefunded && m.Status != MilestoneExited {
-				activeMilestone = &m
-				break
-			}
-		}
-
+		activeMilestone := selectAssistMilestone(milestones, false)
 		if activeMilestone == nil {
-			return fmt.Errorf("%w: no active milestone to release", ErrInvalidInput)
+			return fmt.Errorf("%w: no active held milestone to release", ErrInvalidInput)
 		}
 
-		// Use the canonical release path - returns (*Milestone, error)
-		_, err = s.releaseMilestoneViaCanonicalPath(ctx, deal, activeMilestone)
-		if err != nil {
+		if _, err := s.releaseMilestoneViaCanonicalPath(ctx, deal, activeMilestone); err != nil {
 			return fmt.Errorf("releasing milestone: %w", err)
+		}
+		if nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID); err != nil {
+			return fmt.Errorf("updating deal status: %w", err)
+		} else {
+			if nextStatus != StatusDisputed {
+				_ = s.repo.UpdateDisputeResolution(ctx, deal.ID, nextStatus, resolvedBy)
+			}
+			if nextStatus == StatusReleased {
+				deal.Status = StatusReleased
+				s.notifyReleased(deal)
+			}
 		}
 
 	case "refund":
-		// Cancel the hold and refund the client
-		// Find the active milestone's hold (has CheckingID and not terminal status)
-		milestones, err := s.repo.GetMilestonesByDeal(ctx, assist.DealID)
-		if err != nil {
-			return fmt.Errorf("listing milestones: %w", err)
-		}
-
-		var activeMilestone *Milestone
-		for _, m := range milestones {
-			if m.Status != MilestoneReleased && m.Status != MilestoneRefunded && m.Status != MilestoneExited && m.CheckingID != "" {
-				activeMilestone = &m
-				break
-			}
-		}
-
+		activeMilestone := selectAssistMilestone(milestones, true)
 		if activeMilestone == nil {
 			return fmt.Errorf("%w: no active hold to refund", ErrInvalidInput)
 		}
 
-		// Cancel the hold (void function, no return value)
-		s.cancelOrphanHold(ctx, activeMilestone.CheckingID)
+		if err := s.cancelMilestoneHold(ctx, activeMilestone); err != nil {
+			return fmt.Errorf("cancelling milestone hold: %w", err)
+		}
+		if err := s.repo.UpdateMilestoneStatus(ctx, activeMilestone.ID, MilestoneRefunded, &now); err != nil {
+			return fmt.Errorf("updating milestone status: %w", err)
+		}
+		if nextStatus, err := s.repo.UpdateDealStatusFromMilestones(ctx, deal.ID); err != nil {
+			return fmt.Errorf("updating deal status: %w", err)
+		} else if nextStatus != StatusDisputed {
+			_ = s.repo.UpdateDisputeResolution(ctx, deal.ID, nextStatus, resolvedBy)
+		}
+		s.notifyExited(deal)
 	}
 
-	// Mark assist as resolved
 	assist.Status = AssistStatusResolved
-	now := time.Now()
 	assist.ResolvedAt = &now
 	assist.ResolvedBy = resolvedBy
 
