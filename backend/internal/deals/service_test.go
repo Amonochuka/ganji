@@ -1244,6 +1244,21 @@ func (f *fakeDealRepo) UpdateDealStatusFromMilestones(ctx context.Context, dealI
 	return deal.Status, nil
 }
 
+func (f *fakeDealRepo) SyncDealAmountFromMilestones(ctx context.Context, dealID string) error {
+	deal, ok := f.deals[dealID]
+	if !ok {
+		return ErrDealNotFound
+	}
+	var total int64
+	for _, m := range f.milestones {
+		if m.DealID == dealID {
+			total += m.AmountSats
+		}
+	}
+	deal.AmountSats = total
+	return nil
+}
+
 func (f *fakeDealRepo) UpdateMilestoneEscrow(ctx context.Context, m *Milestone) error {
 	stored, ok := f.milestones[m.ID]
 	if !ok {

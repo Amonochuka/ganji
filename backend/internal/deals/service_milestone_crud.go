@@ -33,6 +33,13 @@ func (s *Service) CreateMilestone(ctx context.Context, dealID, title string, amo
 	if days < 1 || days > 3650 {
 		return nil, fmt.Errorf("%w: milestone delivery days must be between 1 and 3650", ErrInvalidInput)
 	}
+	deal, err := s.repo.GetDealByID(ctx, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if deal.Status == StatusReleased || deal.Status == StatusRefunded {
+		return nil, fmt.Errorf("%w: cannot add milestones to a %s deal", ErrInvalidTransition, deal.Status)
+	}
 	existing, err := s.repo.GetMilestonesByDeal(ctx, dealID)
 	if err != nil {
 		return nil, err
@@ -50,6 +57,9 @@ func (s *Service) CreateMilestone(ctx context.Context, dealID, title string, amo
 		CompletedAt:  sql.NullTime{},
 	}
 	if err := s.repo.CreateMilestone(ctx, milestone); err != nil {
+		return nil, err
+	}
+	if err := s.repo.SyncDealAmountFromMilestones(ctx, dealID); err != nil {
 		return nil, err
 	}
 	return milestone, nil
@@ -72,11 +82,15 @@ func (s *Service) GetMilestoneByID(ctx context.Context, milestoneID string) (*Mi
 }
 
 func (s *Service) UpdateMilestoneStatus(ctx context.Context, dealID, milestoneID string, status MilestoneStatus, completedAt *time.Time) error {
-	// released/refunded are money moves — never set them through this
-	// endpoint. released must go through ReleaseMilestone (settle + pay);
-	// refunded must go through CancelHold (ResolveMilestone/exit).
-	if status == MilestoneReleased || status == MilestoneRefunded {
-		return fmt.Errorf("%w: %s is a canonical money transition (must use the escrow release/refund path)", ErrInvalidTransition, status)
+	// Only non-escrow post-submission completion may be updated here.
+	// Funding, submission, dispute, exit, release, and refund must all go
+	// through their canonical service paths so hold verification, deliverable
+	// checks, and payouts cannot be bypassed.
+	switch status {
+	case MilestoneReleased, MilestoneRefunded,
+		MilestoneAwaitingPayment, MilestoneFunded, MilestoneInProgress,
+		MilestoneWorkSubmitted, MilestoneDisputed, MilestoneRejected, MilestoneExited:
+		return fmt.Errorf("%w: %s is a canonical transition (must use the dedicated workflow endpoint)", ErrInvalidTransition, status)
 	}
 	current, err := s.repo.GetMilestoneByID(ctx, milestoneID)
 	if err != nil {
@@ -88,5 +102,9 @@ func (s *Service) UpdateMilestoneStatus(ctx context.Context, dealID, milestoneID
 	if !CanMilestoneTransition(current.Status, status) {
 		return fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, current.Status, status)
 	}
-	return s.repo.UpdateMilestoneStatus(ctx, milestoneID, status, completedAt)
+	if err := s.repo.UpdateMilestoneStatus(ctx, milestoneID, status, completedAt); err != nil {
+		return err
+	}
+	_, _ = s.repo.UpdateDealStatusFromMilestones(ctx, dealID)
+	return nil
 }

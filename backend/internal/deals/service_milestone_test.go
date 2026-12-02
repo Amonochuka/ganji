@@ -454,6 +454,13 @@ func TestCreateMilestoneValidation(t *testing.T) {
 	if err != nil || m.Status != MilestonePending || m.DeliveryDays != 7 {
 		t.Fatalf("expected pending milestone, got %+v err=%v", m, err)
 	}
+	if repo.deals["deal-v"].AmountSats != 6000 {
+		t.Fatalf("expected deal amount synced to 6000 after adding milestone, got %d", repo.deals["deal-v"].AmountSats)
+	}
+	repo.deals["deal-v"].Status = StatusReleased
+	if _, err := service.CreateMilestone(context.Background(), "deal-v", "Late", 500, 2); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected ErrInvalidTransition adding milestone to released deal, got %v", err)
+	}
 }
 
 func TestMilestoneViewCalculatesDueDateFromFunding(t *testing.T) {
@@ -1354,6 +1361,17 @@ func TestUpdateMilestoneStatusCannotBypassMoneyMoves(t *testing.T) {
 	// Illegal jump: completed -> in_progress is not in ValidMilestoneTransitions.
 	if err := service.UpdateMilestoneStatus(context.Background(), deal.ID, "ms-1", MilestoneInProgress, nil); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("illegal transition must be rejected, got %v", err)
+	}
+	// Canonical funding/submission transitions cannot be triggered via generic PATCH.
+	repo.milestones["ms-unpaid"] = &Milestone{ID: "ms-unpaid", DealID: deal.ID, Order: 2, AmountSats: 500, Status: MilestoneAwaitingPayment}
+	for _, blocked := range []MilestoneStatus{MilestoneFunded, MilestoneInProgress, MilestoneExited, MilestoneRefunded} {
+		if err := service.UpdateMilestoneStatus(context.Background(), deal.ID, "ms-unpaid", blocked, nil); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("expected PATCH %s to be blocked, got %v", blocked, err)
+		}
+	}
+	repo.milestones["ms-open"] = &Milestone{ID: "ms-open", DealID: deal.ID, Order: 3, AmountSats: 500, Status: MilestoneInProgress}
+	if err := service.UpdateMilestoneStatus(context.Background(), deal.ID, "ms-open", MilestoneWorkSubmitted, nil); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("expected PATCH work_submitted without SubmitMilestoneWork to be blocked, got %v", err)
 	}
 }
 

@@ -209,6 +209,18 @@ func (r *Repository) UpdateDealStatusFromMilestones(ctx context.Context, dealID 
 	return next, nil
 }
 
+// SyncDealAmountFromMilestones recomputes deals.amount_sats from the deal's milestones.
+func (r *Repository) SyncDealAmountFromMilestones(ctx context.Context, dealID string) error {
+	_, err := r.q.ExecContext(ctx, `
+		UPDATE deals
+		SET amount_sats = (SELECT COALESCE(SUM(amount_sats), 0) FROM milestones WHERE deal_id = $1)
+		WHERE id = $1;`, dealID)
+	if err != nil {
+		return fmt.Errorf("repository: sync deal amount from milestones: %w", err)
+	}
+	return nil
+}
+
 // CreateMilestone inserts a new milestone for a deal.
 func (r *Repository) CreateMilestone(ctx context.Context, milestone *Milestone) error {
 	query := `
