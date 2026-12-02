@@ -12,7 +12,6 @@ type DealRepository interface {
 	GetDealByID(ctx context.Context, id string) (*Deal, error)
 	GetDealByCheckingID(ctx context.Context, checkingID string) (*Deal, error)
 	GetDealByShareToken(ctx context.Context, shareToken string) (*Deal, error)
-	ListByFreelancer(ctx context.Context, freelancerID string) ([]Deal, error)
 	ListForUser(ctx context.Context, userID, email string) ([]Deal, error)
 	ListAllDeals(ctx context.Context) ([]Deal, error)
 	UpdateStatus(ctx context.Context, dealID string, status Status) error
@@ -25,7 +24,6 @@ type DealRepository interface {
 	UpdateDisputeResolution(ctx context.Context, dealID string, status Status, resolvedBy string) error
 	GetDealForUpdate(ctx context.Context, dealID string) (*Deal, error)
 	UpdatePayeeInvoice(ctx context.Context, dealID, payeeInvoice string) error
-	UpdateMilestonePayeeInvoices(ctx context.Context, dealID, payeeInvoice string) error
 	UpdateMilestonePayeeInvoice(ctx context.Context, milestoneID, payeeInvoice string) error
 	UpdateShareToken(ctx context.Context, dealID, shareToken string) error
 	ListOpenBefore(ctx context.Context, cutoff time.Time) ([]Deal, error)

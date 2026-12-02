@@ -504,27 +504,6 @@ export default function DealDetailPage() {
     }
   }
 
-  async function handleRejectWork() {
-    if (!tokens || !deal) return;
-    const milestone = milestones.find((m) =>
-      ["work_submitted", "completed"].includes(m.status),
-    );
-    if (!milestone) {
-      setActionError("No submitted milestone is available to reject.");
-      return;
-    }
-    const reason = prompt("Reason for rejecting this work (required):");
-    if (!reason?.trim()) return;
-    await handleAction("reject work", async () => {
-      await api.publicRejectMilestone(
-        deal.share_token,
-        milestone.id,
-        reason.trim(),
-        tokens.access_token,
-      );
-    });
-  }
-
   async function handleResetPayout() {
     if (!tokens || !deal) return;
     const milestoneId = milestones.find((m) => m.payout_reset_available)?.id;
@@ -585,9 +564,7 @@ export default function DealDetailPage() {
           : "freelancer";
   const isFreelancer = viewerRole === "freelancer" && canViewAsFreelancer;
   const isClient = viewerRole === "client" && canViewAsClient;
-  const canAttachArtifact =
-    isFreelancer &&
-    (milestones.length === 0 ? deal.status === "locked" : !!openWorkMilestone);
+  const canAttachArtifact = isFreelancer && !!openWorkMilestone;
   const openMilestoneNeedsPayoutInvoice =
     !!openWorkMilestone && !openWorkMilestone.payout_invoice_set;
   const canSubmit =
@@ -1309,17 +1286,6 @@ export default function DealDetailPage() {
                     </div>
                   )}
                   <div className="flex flex-wrap gap-3">
-                    {milestones.length === 0 && clientCanReject && (
-                      <Button
-                        variant="outline"
-                        onClick={handleRejectWork}
-                        disabled={actionLoading === "reject work"}
-                        isLoading={actionLoading === "reject work"}
-                        size="lg"
-                      >
-                        Reject Submitted Work
-                      </Button>
-                    )}
                     {clientCanResetPayout && (
                       <Button
                         variant="outline"

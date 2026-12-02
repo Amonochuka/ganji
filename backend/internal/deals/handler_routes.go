@@ -9,7 +9,6 @@ func RegisterRoutes(router gin.IRouter, h *Handler) {
 	group.GET("", h.ListDeals)
 	group.GET("/:dealID", h.GetDealByID)
 	group.GET("/:dealID/payment", h.CheckPayment)
-	group.PATCH("/:dealID/status", h.UpdateDealStatus)
 	group.POST("/:dealID/submit", h.SubmitWork)
 	group.POST("/:dealID/dispute", h.DisputeDeal)
 	group.PATCH("/:dealID/payee-invoice", h.UpdatePayeeInvoice)

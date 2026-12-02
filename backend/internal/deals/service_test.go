@@ -207,23 +207,10 @@ func (f *fakeDealRepo) GetDealByShareToken(ctx context.Context, shareToken strin
 	return nil, ErrDealNotFound
 }
 
-func (f *fakeDealRepo) ListByFreelancer(ctx context.Context, freelancerID string) ([]Deal, error) {
-	var out []Deal
-	for _, deal := range f.deals {
-		if deal.FreelancerID == freelancerID {
-			out = append(out, *deal)
-		}
-	}
-	return out, nil
-}
-
 func (f *fakeDealRepo) ListForUser(ctx context.Context, userID, email string) ([]Deal, error) {
-	deals, err := f.ListByFreelancer(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
+	var deals []Deal
 	for _, deal := range f.deals {
-		if deal.ClientEmail == email {
+		if deal.FreelancerID == userID || deal.ClientEmail == email {
 			deals = append(deals, *deal)
 		}
 	}
@@ -329,20 +316,6 @@ func (f *fakeDealRepo) UpdatePayeeInvoice(ctx context.Context, dealID, payeeInvo
 		return ErrDealNotFound
 	}
 	deal.PayeeInvoice = payeeInvoice
-	return nil
-}
-
-func (f *fakeDealRepo) UpdateMilestonePayeeInvoices(ctx context.Context, dealID, payeeInvoice string) error {
-	for _, milestone := range f.milestones {
-		if milestone.DealID != dealID {
-			continue
-		}
-		switch milestone.Status {
-		case MilestoneReleased, MilestoneRefunded, MilestoneExited:
-			continue
-		}
-		milestone.PayeeInvoice = payeeInvoice
-	}
 	return nil
 }
 

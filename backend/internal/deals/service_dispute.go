@@ -40,7 +40,9 @@ func (s *Service) DisputeDeal(ctx context.Context, email, dealID, reason string)
 		return nil, ErrForbidden
 	}
 
-	if !CanTransition(deal.Status, StatusDisputed) {
+	switch deal.Status {
+	case StatusLocked, StatusWorkSubmitted, StatusReviewing:
+	default:
 		return nil, fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, deal.Status, StatusDisputed)
 	}
 

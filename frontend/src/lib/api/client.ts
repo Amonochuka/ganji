@@ -7,7 +7,6 @@ import type {
   CVProfile,
   DealDetailResponse,
   DealView,
-  DisputeDealResponse,
   FundDealRequest,
   FundDealResponse,
   GenerateInvoiceRequest,
@@ -121,10 +120,6 @@ export const api = {
       throw new ApiError(message, res.status);
     }
     return res.blob();
-  },
-
-  disputeDeal(dealId: string, reason: string, token: string) {
-    return this.post<DisputeDealResponse>(`/deals/${dealId}/dispute`, { reason }, token);
   },
 
   updatePayeeInvoice(dealId: string, data: UpdatePayeeInvoiceRequest, token: string) {
@@ -244,16 +239,8 @@ export const api = {
   },
 
   // Milestones
-  createMilestone(dealId: string, title: string, amountSats: number, order: number, token: string, deliveryDays = 7) {
-    return this.post<{ milestone: MilestoneView }>(`/deals/${dealId}/milestones`, { title, amount_sats: amountSats, order, delivery_days: deliveryDays }, token);
-  },
-
   listMilestones(dealId: string, token: string) {
     return this.get<{ milestones: MilestoneView[] }>(`/deals/${dealId}/milestones`, token);
-  },
-
-  updateMilestone(dealId: string, milestoneId: string, status: string, completedAt: string | undefined, token: string) {
-    return this.patch<{ milestone: MilestoneView }>(`/deals/${dealId}/milestones/${milestoneId}`, { status, completed_at: completedAt }, token);
   },
 
   resolveMilestone(dealId: string, milestoneId: string, resolution: "release" | "refund", token: string) {

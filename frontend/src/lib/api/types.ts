@@ -136,11 +136,6 @@ export type GenerateInvoiceResponse = {
   };
 };
 
-export type DisputeDealResponse = {
-  message: string;
-  deal: DealView;
-};
-
 export type UpdatePayeeInvoiceRequest = {
   payee_invoice: string;
   milestone_id?: string;

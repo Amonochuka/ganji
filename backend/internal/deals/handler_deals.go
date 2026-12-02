@@ -10,10 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type updateDealStatusRequest struct {
-	Status Status `json:"status" binding:"required"`
-}
-
 type milestoneInput struct {
 	Title        string     `json:"title" binding:"required"`
 	AmountSats   int64      `json:"amount_sats" binding:"required"`
@@ -152,40 +148,6 @@ func (h *Handler) ListDeals(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"deals": views,
-	})
-}
-
-func (h *Handler) UpdateDealStatus(c *gin.Context) {
-	userID := c.GetString("userID")
-	dealID := c.Param("dealID")
-
-	var req updateDealStatusRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "invalid request body",
-		})
-		return
-	}
-
-	if err := h.service.UpdateStatus(c.Request.Context(), userID, dealID, req.Status); err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidTransition),
-			errors.Is(err, ErrInvalidInput):
-			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrForbidden):
-			c.JSON(http.StatusForbidden, gin.H{"error": safeDealMessage(err)})
-		case errors.Is(err, ErrDealNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "internal server error",
-			})
-		}
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "deal status updated",
 	})
 }
 

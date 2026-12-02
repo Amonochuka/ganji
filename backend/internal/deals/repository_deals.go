@@ -162,32 +162,6 @@ func (r *Repository) GetDealByShareToken(ctx context.Context, shareToken string)
 	return deal, nil
 }
 
-func (r *Repository) ListByFreelancer(ctx context.Context, freelancerID string) ([]Deal, error) {
-	query := "SELECT" + dealColumns + `
-		FROM deals
-		WHERE freelancer_id = $1
-		ORDER BY created_at DESC;
-	`
-
-	rows, err := r.q.QueryContext(ctx, query, freelancerID)
-	if err != nil {
-		return nil, fmt.Errorf("repository: list deals by freelancer: %w", err)
-	}
-	defer rows.Close()
-	var deals []Deal
-	for rows.Next() {
-		deal, err := r.scanDeal(rows)
-		if err != nil {
-			return nil, fmt.Errorf("repository: scan deal: %w", err)
-		}
-		deals = append(deals, *deal)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("repository: iterate deals: %w", err)
-	}
-	return deals, nil
-}
-
 // ListForUser returns deals where the user is either the freelancer or the
 // client (matched by email). This is what the client needs to see the deals
 // they are asked to review and approve.
@@ -261,15 +235,6 @@ func (r *Repository) UpdatePayeeInvoice(ctx context.Context, dealID, payeeInvoic
 		return ErrDealNotFound
 	}
 
-	return nil
-}
-
-func (r *Repository) UpdateMilestonePayeeInvoices(ctx context.Context, dealID, payeeInvoice string) error {
-	query := `UPDATE milestones SET payee_invoice = $1 WHERE deal_id = $2 AND status::text NOT IN ('released', 'refunded', 'exited');`
-
-	if _, err := r.q.ExecContext(ctx, query, payeeInvoice, dealID); err != nil {
-		return fmt.Errorf("repository: update milestone payee invoices: %w", err)
-	}
 	return nil
 }
 

@@ -5,33 +5,6 @@ import (
 	"fmt"
 )
 
-func (s *Service) UpdateStatus(ctx context.Context, userID, dealID string, newStatus Status) error {
-	deal, err := s.repo.GetDealByID(ctx, dealID)
-	if err != nil {
-		return err
-	}
-
-	if deal.FreelancerID != userID {
-		return ErrForbidden
-	}
-
-	// locked, released, disputed and refunded are money moves that must be
-	// driven by the backend — payment detection (webhook/poll), milestone
-	// acceptance, or DisputeDeal — never by the freelancer's generic status endpoint.
-	// Under the hold-invoice escrow, a freelancer self-marking a deal
-	// "locked" (or worse "refunded") would be able to fake that escrow
-	// funds are committed.
-	switch newStatus {
-	case StatusLocked, StatusReleased, StatusDisputed, StatusRefunded:
-		return fmt.Errorf("%w: %s is a backend-only money transition (payment detection, approve, dispute)", ErrInvalidTransition, newStatus)
-	}
-
-	if !CanTransition(deal.Status, newStatus) {
-		return fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, deal.Status, newStatus)
-	}
-	return s.repo.UpdateStatus(ctx, dealID, newStatus)
-}
-
 // SubmitMilestoneWork submits deliverables for a specific milestone (or the
 // first funded/in-progress milestone when milestoneID is empty).
 func (s *Service) SubmitMilestoneWork(ctx context.Context, userID, dealID, milestoneID string) (*Deal, error) {

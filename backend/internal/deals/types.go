@@ -186,56 +186,6 @@ func (d *Deal) View() DealView {
 	}
 }
 
-// dealsView maps a deal slice to its redacted views.
-
-// ValidTransitions defines which status transitions are allowed. This is
-// the enforcement point for the dispute flow design from Section 3.3 —
-// nothing can jump straight from awaiting_payment to released, for
-// example, and released is a terminal state with no transitions out.
-//
-// Network-as-escrow notes:
-//   - work can only be submitted after the backend proves funds are held.
-//     An accepted LND hold is the proof for LND-backed escrow; a freelancer
-//     cannot skip the funded state.
-//   - dispute freezes the money: a client who disputes sends the deal to
-//     'disputed' (funds stay held on the network, awaiting arbitration),
-//     it does NOT refund. The client-facing states have no direct path to
-//     refunded — that terminal state is reached only by arbitration
-//     (disputed -> refunded) or by the hold-expiry sweep for deals that
-//     were never funded.
-//   - arbitration can still release disputed work: disputed -> released
-//     settles the hold and pays the freelancer.
-var ValidTransitions = map[Status][]Status{
-	StatusAwaitingPayment: {StatusLocked, StatusRefunded},
-	// refunded stays reachable from awaiting_payment for the hold-expiry
-	// sweep (expired/cancelled/unfunded holds). Clients cannot reach it.
-	// disputed removed: client cannot dispute an unpaid deal.
-	StatusLocked: {StatusWorkSubmitted, StatusDisputed},
-	// work_submitted -> released/disputed is allowed because the client can
-	// accept or dispute immediately on submission; reviewing is an optional
-	// formal phase before acceptance/dispute.
-	StatusWorkSubmitted: {StatusReviewing, StatusReleased, StatusDisputed},
-	StatusReviewing:     {StatusReleased, StatusDisputed},
-	StatusDisputed:      {StatusReleased, StatusRefunded},
-	StatusReleased:      {}, // terminal — no transitions out
-	StatusRefunded:      {}, // terminal — no transitions out
-}
-
-// CanTransition checks whether moving from one status to another is a
-// legal transition according to the deal lifecycle.
-func CanTransition(from, to Status) bool {
-	allowed, ok := ValidTransitions[from]
-	if !ok {
-		return false
-	}
-	for _, s := range allowed {
-		if s == to {
-			return true
-		}
-	}
-	return false
-}
-
 type Artifact struct {
 	ID          string       `json:"id"`
 	DealID      string       `json:"deal_id"`
