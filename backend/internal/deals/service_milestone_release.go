@@ -43,6 +43,22 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 	}
 	_ = s.refreshMilestonePayment(ctx, m0)
 
+	var precheckPayee, precheckPayoutHash string
+	if !m0.PayoutAttemptedAt.Valid && m0.PayoutCheckingID == "" && CanMilestoneTransition(m0.Status, MilestoneReleased) {
+		precheckPayee = m0.PayeeInvoice
+		if precheckPayee == "" && m0.Order <= 1 {
+			precheckPayee = deal.PayeeInvoice
+		}
+		if precheckPayee == "" {
+			return nil, fmt.Errorf("%w: milestone %d has no payee invoice", ErrInvalidInput, m0.Order)
+		}
+		decoded, err := s.decodeAndValidatePayeeInvoice(ctx, precheckPayee, m0.AmountSats)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrPayoutFailed, err)
+		}
+		precheckPayoutHash = strings.TrimSpace(decoded.PaymentHash)
+	}
+
 	// Phase 1: lock milestone, verify payout state, commit durable intent before any money moves.
 	tx, err := s.repo.BeginTx(ctx)
 	if err != nil {
@@ -65,9 +81,10 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 
 	confirmed := false
 	payoutCheckingID := m.PayoutCheckingID
+	payoutPaymentHash := m.PayoutPaymentHash
 	switch {
 	case m.PayoutCheckingID != "":
-		ok, failed, err := s.checkOutgoingPayout(ctx, m.PayoutCheckingID)
+		ok, failed, _, err := s.checkOutgoingPayoutWithTracker(ctx, m.PayoutPaymentHash, m.PayoutCheckingID)
 		if err != nil {
 			return nil, fmt.Errorf("%w: verifying milestone payout %s for %s: %v", ErrPayoutInFlight, m.PayoutCheckingID, m.ID, err)
 		}
@@ -84,7 +101,9 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 					return nil, fmt.Errorf("resetting milestone payout tracking %s: %w", m.ID, err)
 				}
 				payoutCheckingID = ""
+				payoutPaymentHash = ""
 				m.PayoutCheckingID = ""
+				m.PayoutPaymentHash = ""
 				m.PayoutAttemptedAt = sql.NullTime{}
 			} else {
 				return nil, fmt.Errorf("%w: milestone payout %s for %s was refused by LNbits", ErrPayoutFailed, m.PayoutCheckingID, m.ID)
@@ -93,15 +112,44 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 			return nil, fmt.Errorf("%w: milestone payout %s for %s is not confirmed", ErrPayoutInFlight, m.PayoutCheckingID, m.ID)
 		}
 	case m.PayoutAttemptedAt.Valid:
-		settled, settleErr := s.isMilestoneHoldSettled(ctx, m)
-		if settleErr != nil {
-			return nil, fmt.Errorf("%w: verifying settled hold for milestone %s: %v", ErrPayoutInFlight, m.ID, settleErr)
+		if s.outgoingTracker != nil && m.PayoutPaymentHash != "" {
+			ok, failed, nodeUnknown, trackErr := s.checkOutgoingPayoutWithTracker(ctx, m.PayoutPaymentHash, "")
+			if trackErr != nil {
+				return nil, fmt.Errorf("%w: verifying milestone payout hash %s for %s: %v", ErrPayoutInFlight, m.PayoutPaymentHash, m.ID, trackErr)
+			}
+			switch {
+			case ok:
+				confirmed = true
+				payoutCheckingID = m.PayoutPaymentHash
+			case !failed && !nodeUnknown:
+				return nil, fmt.Errorf("%w: milestone payout %s for %s is in flight on node", ErrPayoutInFlight, m.PayoutPaymentHash, m.ID)
+			default:
+				settled, settleErr := s.isMilestoneHoldSettled(ctx, m)
+				if settleErr != nil {
+					return nil, fmt.Errorf("%w: verifying settled hold for milestone %s: %v", ErrPayoutInFlight, m.ID, settleErr)
+				}
+				if !settled {
+					return nil, fmt.Errorf("%w: milestone %s has an unconfirmed payout attempt", ErrPayoutInFlight, m.ID)
+				}
+				if err := repo.ClearMilestonePayoutTracking(ctx, m.ID); err != nil {
+					return nil, fmt.Errorf("resetting milestone payout tracking %s: %w", m.ID, err)
+				}
+				payoutCheckingID = ""
+				payoutPaymentHash = ""
+				m.PayoutPaymentHash = ""
+				m.PayoutAttemptedAt = sql.NullTime{}
+			}
+		} else {
+			settled, settleErr := s.isMilestoneHoldSettled(ctx, m)
+			if settleErr != nil {
+				return nil, fmt.Errorf("%w: verifying settled hold for milestone %s: %v", ErrPayoutInFlight, m.ID, settleErr)
+			}
+			if !settled {
+				return nil, fmt.Errorf("%w: milestone %s has an unconfirmed payout attempt", ErrPayoutInFlight, m.ID)
+			}
+			confirmed = false
+			payoutCheckingID = ""
 		}
-		if !settled {
-			return nil, fmt.Errorf("%w: milestone %s has an unconfirmed payout attempt", ErrPayoutInFlight, m.ID)
-		}
-		confirmed = false
-		payoutCheckingID = ""
 	}
 
 	if !confirmed {
@@ -123,7 +171,16 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 		if payee == "" {
 			return nil, fmt.Errorf("%w: milestone %d has no payee invoice", ErrInvalidInput, m.Order)
 		}
-		if err := repo.MarkMilestonePayoutAttempted(ctx, m.ID); err != nil {
+		if payee == precheckPayee && precheckPayoutHash != "" {
+			payoutPaymentHash = precheckPayoutHash
+		} else {
+			decoded, err := s.decodeAndValidatePayeeInvoice(ctx, payee, m.AmountSats)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %v", ErrPayoutFailed, err)
+			}
+			payoutPaymentHash = strings.TrimSpace(decoded.PaymentHash)
+		}
+		if err := repo.MarkMilestonePayoutAttempted(ctx, m.ID, payoutPaymentHash); err != nil {
 			return nil, fmt.Errorf("recording milestone payout attempt %s: %w", m.ID, err)
 		}
 	}
@@ -155,24 +212,42 @@ func (s *Service) ReleaseMilestone(ctx context.Context, deal *Deal, milestoneID 
 				// Keep attempt marker: hold may be settled and funds are in escrow.
 				return nil, fmt.Errorf("%w: paying freelancer for milestone %s: %v", ErrPayoutFailed, m.ID, err)
 			}
-			return nil, fmt.Errorf("%w: paying freelancer for milestone %s: %v", ErrPayoutInFlight, m.ID, err)
-		}
-		payoutCheckingID = id
+			// Transport timeout / lost connection is NOT failure: check deterministic
+			// node state before reporting ambiguous ErrPayoutInFlight.
+			if s.outgoingTracker != nil && payoutPaymentHash != "" {
+				if ok, failed, _, trackErr := s.checkOutgoingPayoutWithTracker(ctx, payoutPaymentHash, ""); trackErr == nil {
+					if ok {
+						payoutCheckingID = payoutPaymentHash
+						id = payoutPaymentHash
+					} else if failed {
+						return nil, fmt.Errorf("%w: paying freelancer for milestone %s: node confirmed payout failed", ErrPayoutFailed, m.ID)
+					} else {
+						return nil, fmt.Errorf("%w: paying freelancer for milestone %s: %v", ErrPayoutInFlight, m.ID, err)
+					}
+				} else {
+					return nil, fmt.Errorf("%w: paying freelancer for milestone %s: %v", ErrPayoutInFlight, m.ID, err)
+				}
+			} else {
+				return nil, fmt.Errorf("%w: paying freelancer for milestone %s: %v", ErrPayoutInFlight, m.ID, err)
+			}
+		} else {
+			payoutCheckingID = id
 
-		confirmedPayout, failedPayout, checkErr := s.checkOutgoingPayout(ctx, id)
-		switch {
-		case checkErr != nil:
-			_ = s.repo.UpdateMilestonePayout(ctx, m.ID, id)
-			return nil, fmt.Errorf("%w: verifying milestone payout %s for %s: %v",
-				ErrPayoutInFlight, id, m.ID, checkErr)
-		case failedPayout:
-			// Keep marker: escrow may already be settled; explicit reconciliation needed.
-			return nil, fmt.Errorf("%w: milestone payout %s for %s was refused by LNbits",
-				ErrPayoutFailed, id, m.ID)
-		case !confirmedPayout:
-			_ = s.repo.UpdateMilestonePayout(ctx, m.ID, id)
-			return nil, fmt.Errorf("%w: milestone payout %s for %s is not confirmed",
-				ErrPayoutInFlight, id, m.ID)
+			confirmedPayout, failedPayout, _, checkErr := s.checkOutgoingPayoutWithTracker(ctx, payoutPaymentHash, id)
+			switch {
+			case checkErr != nil:
+				_ = s.repo.UpdateMilestonePayout(ctx, m.ID, id)
+				return nil, fmt.Errorf("%w: verifying milestone payout %s for %s: %v",
+					ErrPayoutInFlight, id, m.ID, checkErr)
+			case failedPayout:
+				// Keep marker: escrow may already be settled; explicit reconciliation needed.
+				return nil, fmt.Errorf("%w: milestone payout %s for %s was refused by LNbits",
+					ErrPayoutFailed, id, m.ID)
+			case !confirmedPayout:
+				_ = s.repo.UpdateMilestonePayout(ctx, m.ID, id)
+				return nil, fmt.Errorf("%w: milestone payout %s for %s is not confirmed",
+					ErrPayoutInFlight, id, m.ID)
+			}
 		}
 	}
 
@@ -380,6 +455,9 @@ func (s *Service) ReconcileMilestonePayout(ctx context.Context, operatorEmail, d
 	switch action {
 	case ReconcileConfirmPayout:
 		payoutCheckingID = strings.TrimSpace(payoutCheckingID)
+		if payoutCheckingID == "" && s.outgoingTracker != nil && m.PayoutPaymentHash != "" {
+			payoutCheckingID = m.PayoutPaymentHash
+		}
 		if payoutCheckingID == "" {
 			return nil, fmt.Errorf("%w: payout_checking_id is required for confirm_payout", ErrInvalidInput)
 		}
@@ -394,7 +472,7 @@ func (s *Service) ReconcileMilestonePayout(ctx context.Context, operatorEmail, d
 		if !CanMilestoneTransition(m.Status, MilestoneReleased) {
 			return nil, fmt.Errorf("%w: milestone cannot be released from status %s", ErrInvalidTransition, m.Status)
 		}
-		ok, failed, err := s.checkOutgoingPayout(ctx, payoutCheckingID)
+		ok, failed, _, err := s.checkOutgoingPayoutWithTracker(ctx, m.PayoutPaymentHash, payoutCheckingID)
 		if err != nil {
 			return nil, fmt.Errorf("%w: verifying payout %s: %v", ErrPayoutInFlight, payoutCheckingID, err)
 		}
@@ -442,10 +520,20 @@ func (s *Service) ReconcileMilestonePayout(ctx context.Context, operatorEmail, d
 		if !canResetMilestonePayoutAttempt(m) {
 			return nil, fmt.Errorf("%w: milestone cannot reset payout from status %s", ErrInvalidTransition, m.Status)
 		}
+		if s.outgoingTracker != nil && m.PayoutPaymentHash != "" {
+			ok, failed, nodeUnknown, trackErr := s.checkOutgoingPayoutWithTracker(ctx, m.PayoutPaymentHash, m.PayoutCheckingID)
+			if trackErr != nil {
+				return nil, fmt.Errorf("%w: verifying payout %s on node: %v", ErrPayoutInFlight, m.PayoutPaymentHash, trackErr)
+			}
+			if ok || (!failed && !nodeUnknown) {
+				return nil, fmt.Errorf("%w: milestone payout %s is succeeded or in flight on node; cannot reset", ErrPayoutInFlight, m.PayoutPaymentHash)
+			}
+		}
 		if err := s.repo.ClearMilestonePayoutTracking(ctx, m.ID); err != nil {
 			return nil, err
 		}
 		m.PayoutCheckingID = ""
+		m.PayoutPaymentHash = ""
 		m.PayoutAttemptedAt = sql.NullTime{}
 		return m, nil
 

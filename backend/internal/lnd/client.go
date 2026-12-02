@@ -158,6 +158,73 @@ func (c *Client) LookupInvoice(ctx context.Context, paymentHash string) (*Invoic
 	}, nil
 }
 
+// TrackOutgoingPayment queries LND's TrackPaymentV2 REST endpoint for the
+// deterministic state of an outbound payment attempt identified by its 32-byte
+// hex payment_hash. It reads the initial status snapshot from the stream and
+// returns one of "SUCCEEDED", "FAILED", "IN_FLIGHT", or "UNKNOWN" (404).
+// Transport timeouts or non-404 HTTP errors always return an error so callers
+// never confuse lost visibility with payment failure.
+func (c *Client) TrackOutgoingPayment(ctx context.Context, paymentHash string) (string, error) {
+	if !isValidPaymentHash(paymentHash) {
+		return "", ErrInvalidPaymentHash
+	}
+	hashBytes, err := hex.DecodeString(paymentHash)
+	if err != nil {
+		return "", ErrInvalidPaymentHash
+	}
+	encoded := base64.URLEncoding.EncodeToString(hashBytes)
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url+"/v2/router/track/"+encoded, nil)
+	if err != nil {
+		return "", fmt.Errorf("create LND track payment request: %w", err)
+	}
+	request.Header.Set("Grpc-Metadata-macaroon", c.macaroonHex)
+
+	response, err := c.http.Do(request)
+	if err != nil {
+		return "", fmt.Errorf("send LND track payment request: %w", err)
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode == http.StatusNotFound {
+		return "UNKNOWN", nil
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		return "", fmt.Errorf("LND track payment failed: %d %s", response.StatusCode, string(body))
+	}
+
+	// TrackPaymentV2 streams newline-delimited JSON objects; decode the first
+	// status snapshot immediately so an open IN_FLIGHT stream never blocks.
+	var envelope struct {
+		Result struct {
+			Status string `json:"status"`
+		} `json:"result"`
+		Status string `json:"status"`
+	}
+	dec := json.NewDecoder(io.LimitReader(response.Body, 1<<20))
+	if err := dec.Decode(&envelope); err != nil {
+		return "", fmt.Errorf("decode LND track payment response: %w", err)
+	}
+	latestStatus := strings.ToUpper(strings.TrimSpace(envelope.Result.Status))
+	if latestStatus == "" {
+		latestStatus = strings.ToUpper(strings.TrimSpace(envelope.Status))
+	}
+
+	switch latestStatus {
+	case "SUCCEEDED":
+		return "SUCCEEDED", nil
+	case "FAILED":
+		return "FAILED", nil
+	case "IN_FLIGHT", "INITIATED":
+		return "IN_FLIGHT", nil
+	case "UNKNOWN":
+		return "UNKNOWN", nil
+	default:
+		return "", fmt.Errorf("LND track payment returned unknown status %q", latestStatus)
+	}
+}
+
 func isValidPaymentHash(hash string) bool {
 	if len(hash) != 64 {
 		return false

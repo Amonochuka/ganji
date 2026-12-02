@@ -116,7 +116,10 @@ func setupRouter(cfg *config.Config, dbConn *sql.DB, uploadStore storage.Storage
 		},
 	)
 
-	var acceptedHoldChecker deals.AcceptedHoldChecker
+	var (
+		acceptedHoldChecker    deals.AcceptedHoldChecker
+		outgoingPaymentTracker deals.OutgoingPaymentTracker
+	)
 	if cfg.LNDRESTURL != "" {
 		client, err := lnd.NewClient(lnd.Config{
 			URL:          cfg.LNDRESTURL,
@@ -127,6 +130,7 @@ func setupRouter(cfg *config.Config, dbConn *sql.DB, uploadStore storage.Storage
 			log.Fatalf("configure LND accepted-hold checker: %v", err)
 		}
 		acceptedHoldChecker = client
+		outgoingPaymentTracker = client
 	}
 
 	emailSvc := email.NewService(cfg, authRepo)
@@ -137,6 +141,9 @@ func setupRouter(cfg *config.Config, dbConn *sql.DB, uploadStore storage.Storage
 	}
 	if acceptedHoldChecker != nil {
 		dealOptions = append(dealOptions, deals.WithAcceptedHoldChecker(acceptedHoldChecker))
+	}
+	if outgoingPaymentTracker != nil {
+		dealOptions = append(dealOptions, deals.WithOutgoingPaymentTracker(outgoingPaymentTracker))
 	}
 	if len(cfg.DevAllowedWalletURLs) > 0 {
 		dealOptions = append(dealOptions, deals.WithDevAllowedWalletURLs(cfg.DevAllowedWalletURLs))

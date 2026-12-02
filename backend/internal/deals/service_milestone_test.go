@@ -1578,6 +1578,178 @@ func TestReleaseMilestoneDoesNotSettleHoldWhenPayeeInvoiceInvalid(t *testing.T) 
 	}
 }
 
+type fakeOutgoingTracker struct {
+	state       string
+	stateByHash map[string]string
+	err         error
+	calls       int
+	lastHash    string
+}
+
+func (f *fakeOutgoingTracker) TrackOutgoingPayment(_ context.Context, paymentHash string) (string, error) {
+	f.calls++
+	f.lastHash = paymentHash
+	if f.err != nil {
+		return "", f.err
+	}
+	if f.stateByHash != nil {
+		if st, ok := f.stateByHash[paymentHash]; ok {
+			return st, nil
+		}
+	}
+	return f.state, nil
+}
+
+func TestReleaseMilestoneDeterministicNodeTrackingPreventsDoublePay(t *testing.T) {
+	const hash = "1111111111111111111111111111111111111111111111111111111111111111"
+
+	t.Run("timeout on PayInvoice resolves via node SUCCEEDED without re-pay", func(t *testing.T) {
+		repo := newFakeDealRepo()
+		ln := newMilestoneLN(t)
+		ln.payErr = errors.New("timeout")
+		server := httptest.NewServer(ln.handler())
+		t.Cleanup(server.Close)
+		tracker := &fakeOutgoingTracker{state: "SUCCEEDED"}
+		client := lnbits.NewClient(lnbits.Config{URL: server.URL, APIKey: "invoice-key", AdminKey: "admin-key"})
+		service := NewService(repo, client, WithOutgoingPaymentTracker(tracker))
+
+		deal := milestoneTestDeal(repo, "deal-1")
+		repo.milestones["ms-1"] = escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+		ln.holdStatusByID["chk-hold-ms-1"] = "SETTLED"
+
+		rm, err := service.ReleaseMilestone(context.Background(), deal, "ms-1")
+		if err != nil {
+			t.Fatalf("expected ReleaseMilestone to recover via node SUCCEEDED, got %v", err)
+		}
+		if rm.Status != MilestoneReleased || rm.PayoutCheckingID != "dec" {
+			t.Fatalf("expected released with decoded payment hash recorded, got %+v", rm)
+		}
+		if tracker.calls != 1 || tracker.lastHash != "dec" {
+			t.Fatalf("expected tracker queried with decoded payment hash, got %+v", tracker)
+		}
+	})
+
+	t.Run("crash window with settled hold and node SUCCEEDED does not re-pay", func(t *testing.T) {
+		repo := newFakeDealRepo()
+		ln := newMilestoneLN(t)
+		server := httptest.NewServer(ln.handler())
+		t.Cleanup(server.Close)
+		tracker := &fakeOutgoingTracker{state: "SUCCEEDED"}
+		client := lnbits.NewClient(lnbits.Config{URL: server.URL, APIKey: "invoice-key", AdminKey: "admin-key"})
+		service := NewService(repo, client, WithOutgoingPaymentTracker(tracker))
+
+		deal := milestoneTestDeal(repo, "deal-1")
+		m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+		m.PayoutAttemptedAt = sql.NullTime{Time: time.Now(), Valid: true}
+		m.PayoutPaymentHash = hash
+		repo.milestones[m.ID] = m
+		ln.holdStatusByID["chk-hold-ms-1"] = "SETTLED"
+
+		rm, err := service.ReleaseMilestone(context.Background(), deal, m.ID)
+		if err != nil {
+			t.Fatalf("expected release to finalize via node SUCCEEDED, got %v", err)
+		}
+		if rm.Status != MilestoneReleased {
+			t.Fatalf("expected released, got %s", rm.Status)
+		}
+		if atomic.LoadInt32(&ln.payCount) != 0 {
+			t.Fatalf("must not re-pay when node already reports SUCCEEDED, got payCount=%d", atomic.LoadInt32(&ln.payCount))
+		}
+	})
+
+	t.Run("crash window with node IN_FLIGHT blocks retry and blocks reset", func(t *testing.T) {
+		repo := newFakeDealRepo()
+		ln := newMilestoneLN(t)
+		server := httptest.NewServer(ln.handler())
+		t.Cleanup(server.Close)
+		tracker := &fakeOutgoingTracker{state: "IN_FLIGHT"}
+		client := lnbits.NewClient(lnbits.Config{URL: server.URL, APIKey: "invoice-key", AdminKey: "admin-key"})
+		service := NewService(repo, client, WithOutgoingPaymentTracker(tracker))
+
+		deal := milestoneTestDeal(repo, "deal-1")
+		m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+		m.PayoutAttemptedAt = sql.NullTime{Time: time.Now(), Valid: true}
+		m.PayoutPaymentHash = hash
+		repo.milestones[m.ID] = m
+		ln.holdStatusByID["chk-hold-ms-1"] = "SETTLED"
+
+		if _, err := service.ReleaseMilestone(context.Background(), deal, m.ID); !errors.Is(err, ErrPayoutInFlight) {
+			t.Fatalf("expected ErrPayoutInFlight when node reports IN_FLIGHT, got %v", err)
+		}
+		if atomic.LoadInt32(&ln.payCount) != 0 {
+			t.Fatalf("must not re-pay while IN_FLIGHT, got payCount=%d", atomic.LoadInt32(&ln.payCount))
+		}
+		if _, err := service.PublicResetPayout(context.Background(), deal.ShareToken, m.ID); !errors.Is(err, ErrPayoutInFlight) {
+			t.Fatalf("expected PublicResetPayout blocked while IN_FLIGHT, got %v", err)
+		}
+		if _, err := service.ReconcileMilestonePayout(context.Background(), "arbiter@example.com", deal.ID, m.ID, ReconcileResetPayout, ""); !errors.Is(err, ErrPayoutInFlight) {
+			t.Fatalf("expected ReconcileResetPayout blocked while IN_FLIGHT, got %v", err)
+		}
+	})
+
+	t.Run("crash window with node FAILED retries safely and confirm_payout uses stored hash", func(t *testing.T) {
+		repo := newFakeDealRepo()
+		ln := newMilestoneLN(t)
+		server := httptest.NewServer(ln.handler())
+		t.Cleanup(server.Close)
+		tracker := &fakeOutgoingTracker{
+			stateByHash: map[string]string{
+				hash:  "FAILED",
+				"dec": "SUCCEEDED",
+			},
+		}
+		client := lnbits.NewClient(lnbits.Config{URL: server.URL, APIKey: "invoice-key", AdminKey: "admin-key"})
+		service := NewService(repo, client, WithOutgoingPaymentTracker(tracker))
+
+		deal := milestoneTestDeal(repo, "deal-1")
+		m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+		m.PayoutAttemptedAt = sql.NullTime{Time: time.Now(), Valid: true}
+		m.PayoutPaymentHash = hash
+		repo.milestones[m.ID] = m
+		ln.holdStatusByID["chk-hold-ms-1"] = "SETTLED"
+
+		// Confirm payout fails when tracker says FAILED; then ReleaseMilestone retries cleanly.
+		if _, err := service.ReconcileMilestonePayout(context.Background(), "arbiter@example.com", deal.ID, m.ID, ReconcileConfirmPayout, ""); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput confirming FAILED payout, got %v", err)
+		}
+		rm, err := service.ReleaseMilestone(context.Background(), deal, m.ID)
+		if err != nil {
+			t.Fatalf("expected ReleaseMilestone to retry after FAILED and succeed, got %v", err)
+		}
+		if rm.Status != MilestoneReleased || rm.PayoutCheckingID != "chk-pay-1" {
+			t.Fatalf("expected released with chk-pay-1, got %+v", rm)
+		}
+		if atomic.LoadInt32(&ln.payCount) != 1 {
+			t.Fatalf("expected 1 retry PayInvoice call, got %d", atomic.LoadInt32(&ln.payCount))
+		}
+	})
+
+	t.Run("reconcile confirm_payout succeeds using stored PayoutPaymentHash", func(t *testing.T) {
+		repo := newFakeDealRepo()
+		ln := newMilestoneLN(t)
+		server := httptest.NewServer(ln.handler())
+		t.Cleanup(server.Close)
+		tracker := &fakeOutgoingTracker{state: "SUCCEEDED"}
+		client := lnbits.NewClient(lnbits.Config{URL: server.URL, APIKey: "invoice-key", AdminKey: "admin-key"})
+		service := NewService(repo, client, WithOutgoingPaymentTracker(tracker))
+
+		deal := milestoneTestDeal(repo, "deal-1")
+		m := escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+		m.PayoutAttemptedAt = sql.NullTime{Time: time.Now(), Valid: true}
+		m.PayoutPaymentHash = hash
+		repo.milestones[m.ID] = m
+		ln.holdStatusByID["chk-hold-ms-1"] = "SETTLED"
+
+		rm, err := service.ReconcileMilestonePayout(context.Background(), "arbiter@example.com", deal.ID, m.ID, ReconcileConfirmPayout, "")
+		if err != nil {
+			t.Fatalf("expected confirm_payout via stored hash to succeed, got %v", err)
+		}
+		if rm.Status != MilestoneReleased || rm.PayoutCheckingID != hash {
+			t.Fatalf("expected released with hash recorded, got %+v", rm)
+		}
+	})
+}
+
 func TestReconcileMilestonePayoutConfirmsAtomically(t *testing.T) {
 	repo := newFakeDealRepo()
 	ln := newMilestoneLN(t)

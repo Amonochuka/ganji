@@ -71,6 +71,15 @@ func (s *Service) PublicResetPayout(ctx context.Context, shareToken, milestoneID
 		}
 		return nil, fmt.Errorf("%w: milestone %d has no unconfirmed payout attempt", ErrInvalidInput, m.Order)
 	}
+	if s.outgoingTracker != nil && m.PayoutPaymentHash != "" {
+		ok, failed, nodeUnknown, trackErr := s.checkOutgoingPayoutWithTracker(ctx, m.PayoutPaymentHash, m.PayoutCheckingID)
+		if trackErr != nil {
+			return nil, fmt.Errorf("%w: verifying payout %s on node: %v", ErrPayoutInFlight, m.PayoutPaymentHash, trackErr)
+		}
+		if ok || (!failed && !nodeUnknown) {
+			return nil, fmt.Errorf("%w: milestone payout %s is succeeded or still in flight on node; cannot reset", ErrPayoutInFlight, m.PayoutPaymentHash)
+		}
+	}
 	if err := repo.ClearMilestonePayoutTracking(ctx, m.ID); err != nil {
 		return nil, fmt.Errorf("resetting milestone payout tracking %s: %w", m.ID, err)
 	}

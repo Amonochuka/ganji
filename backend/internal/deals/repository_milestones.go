@@ -10,22 +10,23 @@ import (
 
 const milestoneColumns = `
 		id, deal_id, title, amount_sats, "order", status, completed_at, created_at, delivery_days, work_start_at, work_due_at, funded_at,
-		preimage_hash, preimage, payee_invoice, invoice, checking_id, payout_checking_id, payout_attempted_at
+		preimage_hash, preimage, payee_invoice, invoice, checking_id, payout_checking_id, payout_payment_hash, payout_attempted_at
 	`
 
 func (r *Repository) scanMilestone(row interface{ Scan(dest ...any) error }) (*Milestone, error) {
 	var (
-		preimageHash sql.NullString
-		preimage     sql.NullString
-		payeeInvoice sql.NullString
-		invoice      sql.NullString
-		checkingID   sql.NullString
-		payoutID     sql.NullString
+		preimageHash      sql.NullString
+		preimage          sql.NullString
+		payeeInvoice      sql.NullString
+		invoice           sql.NullString
+		checkingID        sql.NullString
+		payoutID          sql.NullString
+		payoutPaymentHash sql.NullString
 	)
 	m := &Milestone{}
 	if err := row.Scan(
 		&m.ID, &m.DealID, &m.Title, &m.AmountSats, &m.Order, &m.Status, &m.CompletedAt, &m.CreatedAt, &m.DeliveryDays, &m.WorkStartAt, &m.WorkDueAt, &m.FundedAt,
-		&preimageHash, &preimage, &payeeInvoice, &invoice, &checkingID, &payoutID, &m.PayoutAttemptedAt,
+		&preimageHash, &preimage, &payeeInvoice, &invoice, &checkingID, &payoutID, &payoutPaymentHash, &m.PayoutAttemptedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -39,6 +40,7 @@ func (r *Repository) scanMilestone(row interface{ Scan(dest ...any) error }) (*M
 	m.Invoice = invoice.String
 	m.CheckingID = checkingID.String
 	m.PayoutCheckingID = payoutID.String
+	m.PayoutPaymentHash = payoutPaymentHash.String
 	return m, nil
 }
 
@@ -264,12 +266,12 @@ func (r *Repository) UpdateMilestonePayout(ctx context.Context, milestoneID, pay
 	return nil
 }
 
-func (r *Repository) MarkMilestonePayoutAttempted(ctx context.Context, milestoneID string) error {
-	_, err := r.q.ExecContext(ctx, `UPDATE milestones SET payout_attempted_at=NOW() WHERE id=$1;`, milestoneID)
+func (r *Repository) MarkMilestonePayoutAttempted(ctx context.Context, milestoneID, payoutPaymentHash string) error {
+	_, err := r.q.ExecContext(ctx, `UPDATE milestones SET payout_attempted_at=NOW(), payout_payment_hash=COALESCE($2, payout_payment_hash) WHERE id=$1;`, milestoneID, nullString(payoutPaymentHash))
 	return err
 }
 
 func (r *Repository) ClearMilestonePayoutTracking(ctx context.Context, milestoneID string) error {
-	_, err := r.q.ExecContext(ctx, `UPDATE milestones SET payout_checking_id=NULL, payout_attempted_at=NULL WHERE id=$1;`, milestoneID)
+	_, err := r.q.ExecContext(ctx, `UPDATE milestones SET payout_checking_id=NULL, payout_attempted_at=NULL, payout_payment_hash=NULL WHERE id=$1;`, milestoneID)
 	return err
 }

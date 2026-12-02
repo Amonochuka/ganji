@@ -168,3 +168,79 @@ func mustDecodeHash(t *testing.T, value string) []byte {
 	}
 	return decoded
 }
+
+func TestTrackOutgoingPaymentStates(t *testing.T) {
+	hashBytes := mustDecodeHash(t, testPaymentHash)
+	wantPath := "/v2/router/track/" + base64.URLEncoding.EncodeToString(hashBytes)
+
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+		want       string
+		wantErr    bool
+	}{
+		{
+			name:       "succeeded",
+			statusCode: http.StatusOK,
+			body:       `{"result":{"status":"SUCCEEDED"}}` + "\n",
+			want:       "SUCCEEDED",
+		},
+		{
+			name:       "in-flight MPP",
+			statusCode: http.StatusOK,
+			body:       `{"result":{"status":"IN_FLIGHT"}}` + "\n",
+			want:       "IN_FLIGHT",
+		},
+		{
+			name:       "initiated treated as in-flight",
+			statusCode: http.StatusOK,
+			body:       `{"result":{"status":"INITIATED"}}` + "\n",
+			want:       "IN_FLIGHT",
+		},
+		{
+			name:       "failed",
+			statusCode: http.StatusOK,
+			body:       `{"result":{"status":"FAILED"}}` + "\n",
+			want:       "FAILED",
+		},
+		{
+			name:       "not found is unknown",
+			statusCode: http.StatusNotFound,
+			body:       `{"message":"payment isn't found"}`,
+			want:       "UNKNOWN",
+		},
+		{
+			name:       "500 is error not failed",
+			statusCode: http.StatusInternalServerError,
+			body:       `internal error`,
+			wantErr:    true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			client, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != wantPath {
+					t.Fatalf("expected path %s, got %s", wantPath, r.URL.Path)
+				}
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.body))
+			})
+
+			got, err := client.TrackOutgoingPayment(context.Background(), testPaymentHash)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got %q", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("expected %q, got %q", tc.want, got)
+			}
+		})
+	}
+}

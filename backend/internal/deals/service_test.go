@@ -1258,12 +1258,15 @@ func (f *fakeDealRepo) UpdateMilestonePayout(ctx context.Context, milestoneID, p
 	return nil
 }
 
-func (f *fakeDealRepo) MarkMilestonePayoutAttempted(ctx context.Context, milestoneID string) error {
+func (f *fakeDealRepo) MarkMilestonePayoutAttempted(ctx context.Context, milestoneID, payoutPaymentHash string) error {
 	m, ok := f.milestones[milestoneID]
 	if !ok {
 		return ErrMilestoneNotFound
 	}
 	m.PayoutAttemptedAt = sql.NullTime{Time: time.Now(), Valid: true}
+	if payoutPaymentHash != "" {
+		m.PayoutPaymentHash = payoutPaymentHash
+	}
 	return nil
 }
 
@@ -1273,6 +1276,7 @@ func (f *fakeDealRepo) ClearMilestonePayoutTracking(ctx context.Context, milesto
 		return ErrMilestoneNotFound
 	}
 	m.PayoutCheckingID = ""
+	m.PayoutPaymentHash = ""
 	m.PayoutAttemptedAt = sql.NullTime{}
 	return nil
 }

@@ -24,6 +24,14 @@ type AcceptedHoldChecker interface {
 	IsAcceptedHold(ctx context.Context, paymentHash string, amountSats int64) (bool, error)
 }
 
+// OutgoingPaymentTracker queries the underlying Lightning node (e.g. LND
+// TrackPaymentV2) for the deterministic protocol state of an outbound payout
+// identified by its 32-byte payment_hash. Returns one of "SUCCEEDED", "FAILED",
+// "IN_FLIGHT", or "UNKNOWN". Transport errors always return a non-nil error.
+type OutgoingPaymentTracker interface {
+	TrackOutgoingPayment(ctx context.Context, paymentHash string) (string, error)
+}
+
 // DealNotifier delivers best-effort notifications after a durable state
 // transition. Implementations must never make escrow correctness depend on
 // notification delivery.
@@ -47,6 +55,7 @@ type Service struct {
 	repo                 DealRepository
 	lnbits               *lnbits.Client
 	acceptedHolds        AcceptedHoldChecker
+	outgoingTracker      OutgoingPaymentTracker
 	cv                   CVAnchorer
 	storage              storage.Storage
 	maxUploadBytes       int64
@@ -65,6 +74,10 @@ func WithCVAnchorer(a CVAnchorer) Option {
 
 func WithAcceptedHoldChecker(checker AcceptedHoldChecker) Option {
 	return func(s *Service) { s.acceptedHolds = checker }
+}
+
+func WithOutgoingPaymentTracker(tracker OutgoingPaymentTracker) Option {
+	return func(s *Service) { s.outgoingTracker = tracker }
 }
 
 // WithStorage wires the artifact blob backend and the per-upload size cap.

@@ -253,6 +253,7 @@ type Milestone struct {
 	Invoice           string          `json:"invoice,omitempty"`
 	CheckingID        string          `json:"checking_id,omitempty"`
 	PayoutCheckingID  string          `json:"payout_checking_id,omitempty"`
+	PayoutPaymentHash string          `json:"payout_payment_hash,omitempty"`
 	PayoutAttemptedAt sql.NullTime    `json:"payout_attempted_at,omitempty"`
 }
 

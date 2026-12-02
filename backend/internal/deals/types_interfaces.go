@@ -41,7 +41,7 @@ type DealRepository interface {
 	SyncDealAmountFromMilestones(ctx context.Context, dealID string) error
 	UpdateMilestoneEscrow(ctx context.Context, m *Milestone) error
 	UpdateMilestonePayout(ctx context.Context, milestoneID, payoutCheckingID string) error
-	MarkMilestonePayoutAttempted(ctx context.Context, milestoneID string) error
+	MarkMilestonePayoutAttempted(ctx context.Context, milestoneID, payoutPaymentHash string) error
 	ClearMilestonePayoutTracking(ctx context.Context, milestoneID string) error
 	DeleteMilestone(ctx context.Context, milestoneID string) error
 

@@ -14,6 +14,7 @@ CREATE TABLE milestones (
     invoice TEXT,
     checking_id TEXT,
     payout_checking_id TEXT,
+    payout_payment_hash TEXT,
     payout_attempted_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

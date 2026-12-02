@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 )
 
 // anchorReleasedDeal writes the Live CV anchors for accepted work. Best-effort
@@ -38,6 +39,45 @@ func (s *Service) checkOutgoingPayout(ctx context.Context, payoutCheckingID stri
 		return false, true, nil
 	}
 	return false, false, nil
+}
+
+// checkOutgoingPayoutWithTracker prefers deterministic node tracking
+// (LND TrackPaymentV2 by 32-byte payment_hash) when an OutgoingPaymentTracker
+// is configured, falling back to LNbits CheckPayment otherwise.
+// Transport/node errors always return err != nil and never report failed=true.
+func (s *Service) checkOutgoingPayoutWithTracker(ctx context.Context, paymentHash, payoutCheckingID string) (confirmed, failed, nodeUnknown bool, err error) {
+	hash := strings.TrimSpace(paymentHash)
+	if hash == "" && len(strings.TrimSpace(payoutCheckingID)) == 64 {
+		hash = strings.TrimSpace(payoutCheckingID)
+	}
+	if s.outgoingTracker != nil && hash != "" {
+		state, trackErr := s.outgoingTracker.TrackOutgoingPayment(ctx, hash)
+		if trackErr != nil {
+			return false, false, false, trackErr
+		}
+		switch state {
+		case "SUCCEEDED":
+			return true, false, false, nil
+		case "FAILED":
+			return false, true, false, nil
+		case "IN_FLIGHT":
+			return false, false, false, nil
+		case "UNKNOWN":
+			if payoutCheckingID == "" {
+				return false, false, true, nil
+			}
+			ok, lnbitsFailed, lnbitsErr := s.checkOutgoingPayout(ctx, payoutCheckingID)
+			if lnbitsErr != nil {
+				return false, false, false, lnbitsErr
+			}
+			return ok, lnbitsFailed, false, nil
+		}
+	}
+	if payoutCheckingID == "" {
+		return false, false, false, nil
+	}
+	ok, lnbitsFailed, lnbitsErr := s.checkOutgoingPayout(ctx, payoutCheckingID)
+	return ok, lnbitsFailed, false, lnbitsErr
 }
 
 func (s *Service) isMilestoneHoldSettled(ctx context.Context, m *Milestone) (bool, error) {
