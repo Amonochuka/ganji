@@ -1132,6 +1132,15 @@ func (f *fakeDealRepo) GetMilestoneByID(ctx context.Context, milestoneID string)
 	return m, nil
 }
 
+func (f *fakeDealRepo) GetMilestoneByCheckingID(ctx context.Context, checkingID string) (*Milestone, error) {
+	for _, m := range f.milestones {
+		if m.CheckingID == checkingID {
+			return m, nil
+		}
+	}
+	return nil, ErrMilestoneNotFound
+}
+
 func (f *fakeDealRepo) GetMilestoneForUpdate(ctx context.Context, milestoneID string) (*Milestone, error) {
 	m, ok := f.milestones[milestoneID]
 	if !ok {

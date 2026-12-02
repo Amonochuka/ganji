@@ -35,6 +35,7 @@ type DealRepository interface {
 	CreateMilestone(ctx context.Context, milestone *Milestone) error
 	GetMilestonesByDeal(ctx context.Context, dealID string) ([]Milestone, error)
 	GetMilestoneByID(ctx context.Context, milestoneID string) (*Milestone, error)
+	GetMilestoneByCheckingID(ctx context.Context, checkingID string) (*Milestone, error)
 	GetMilestoneForUpdate(ctx context.Context, milestoneID string) (*Milestone, error)
 	UpdateMilestoneStatus(ctx context.Context, milestoneID string, status MilestoneStatus, completedAt *time.Time) error
 	UpdateMilestoneStatusIfCurrent(ctx context.Context, milestoneID string, expected, status MilestoneStatus) (bool, error)

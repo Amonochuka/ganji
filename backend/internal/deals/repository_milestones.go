@@ -54,6 +54,18 @@ func (r *Repository) GetMilestoneByID(ctx context.Context, milestoneID string) (
 	return m, nil
 }
 
+func (r *Repository) GetMilestoneByCheckingID(ctx context.Context, checkingID string) (*Milestone, error) {
+	query := "SELECT" + milestoneColumns + "FROM milestones WHERE checking_id = $1;"
+	m, err := r.scanMilestone(r.q.QueryRowContext(ctx, query, checkingID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrMilestoneNotFound
+		}
+		return nil, fmt.Errorf("repository: get milestone by checking_id: %w", err)
+	}
+	return m, nil
+}
+
 func (r *Repository) GetMilestoneForUpdate(ctx context.Context, milestoneID string) (*Milestone, error) {
 	query := "SELECT" + milestoneColumns + "FROM milestones WHERE id = $1 FOR UPDATE;"
 	m, err := r.scanMilestone(r.q.QueryRowContext(ctx, query, milestoneID))
