@@ -581,16 +581,9 @@ export default function DealDetailPage() {
     ["disputed", "rejected"].includes(milestone.status),
   );
   const displayMilestone =
-    milestones.find((milestone) =>
-      [
-        "awaiting_payment",
-        "funded",
-        "in_progress",
-        "work_submitted",
-        "completed",
-        "disputed",
-        "rejected",
-      ].includes(milestone.status),
+    milestones.find(
+      (milestone) =>
+        !["released", "refunded", "exited"].includes(milestone.status),
     ) ?? milestones[milestones.length - 1];
   const milestoneLabel = displayMilestone
     ? `M${displayMilestone.order}${displayMilestone.title ? ` — ${displayMilestone.title}` : ""}`
@@ -617,7 +610,8 @@ export default function DealDetailPage() {
       : effectiveEscrowStatus === "work_submitted"
         ? `${milestoneHoldPrefix}work submitted. Funds remain held in escrow while you review and approve payout.`
         : `${milestoneHoldPrefix}work under review. Funds remain held in escrow while the client decides.`;
-  const fundedMilestoneTotal = milestones.reduce(
+  // Money currently held in escrow (not yet paid out or refunded).
+  const heldMilestoneTotal = milestones.reduce(
     (sum, m) =>
       [
         "funded",
@@ -626,10 +620,20 @@ export default function DealDetailPage() {
         "completed",
         "disputed",
         "rejected",
-        "released",
       ].includes(m.status)
         ? sum + m.amount_sats
         : sum,
+    0,
+  );
+  // Money released from escrow and paid to the freelancer.
+  const paidMilestoneTotal = milestones.reduce(
+    (sum, m) => (m.status === "released" ? sum + m.amount_sats : sum),
+    0,
+  );
+  // Money returned to the client (refund / exit).
+  const refundedMilestoneTotal = milestones.reduce(
+    (sum, m) =>
+      ["refunded", "exited"].includes(m.status) ? sum + m.amount_sats : sum,
     0,
   );
   const canRotateLink = isFreelancer;
@@ -748,11 +752,27 @@ export default function DealDetailPage() {
                       {formatCurrency(deal.amount_sats)}
                     </dd>
                   </div>
-                  {milestones.length > 0 && (
+                  {milestones.length > 0 && heldMilestoneTotal > 0 && (
                     <div>
-                      <dt className="text-ink-500">Funded total</dt>
+                      <dt className="text-ink-500">Held in escrow</dt>
                       <dd className="font-mono text-lg font-medium text-ink-100 mono-tabular">
-                        {formatCurrency(fundedMilestoneTotal)}
+                        {formatCurrency(heldMilestoneTotal)}
+                      </dd>
+                    </div>
+                  )}
+                  {milestones.length > 0 && paidMilestoneTotal > 0 && (
+                    <div>
+                      <dt className="text-ink-500">Paid to freelancer</dt>
+                      <dd className="font-mono text-lg font-medium text-ink-100 mono-tabular">
+                        {formatCurrency(paidMilestoneTotal)}
+                      </dd>
+                    </div>
+                  )}
+                  {milestones.length > 0 && refundedMilestoneTotal > 0 && (
+                    <div>
+                      <dt className="text-ink-500">Refunded to client</dt>
+                      <dd className="font-mono text-lg font-medium text-ink-100 mono-tabular">
+                        {formatCurrency(refundedMilestoneTotal)}
                       </dd>
                     </div>
                   )}
