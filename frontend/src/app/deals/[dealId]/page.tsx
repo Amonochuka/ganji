@@ -69,14 +69,11 @@ export default function DealDetailPage() {
     milestones.find((milestone) =>
       ["work_submitted", "completed"].includes(milestone.status),
     );
-  const activeArtifacts =
-    milestones.length === 0
-      ? artifacts
-      : artifacts.filter(
-          (artifact) =>
-            !!activeArtifactMilestone &&
-            artifact.milestone_id === activeArtifactMilestone.id,
-        );
+  const activeArtifacts = artifacts.filter(
+    (artifact) =>
+      !!activeArtifactMilestone &&
+      artifact.milestone_id === activeArtifactMilestone.id,
+  );
 
   useEffect(() => {
     const value = new URLSearchParams(window.location.search).get("role");
@@ -600,13 +597,11 @@ export default function DealDetailPage() {
     : null;
   const isTerminalDeal = ["released", "refunded", "exited"].includes(deal.status);
   const effectiveEscrowStatus: DealStatus =
-    milestones.length > 0
-      ? openWorkMilestone && !hasSubmittedMilestone
-        ? "locked"
-        : hasSubmittedMilestone
-          ? "work_submitted"
-          : deal.status
-      : deal.status;
+    openWorkMilestone && !hasSubmittedMilestone
+      ? "locked"
+      : hasSubmittedMilestone
+        ? "work_submitted"
+        : deal.status;
   const fundsHeld = ["locked", "work_submitted", "reviewing"].includes(
     effectiveEscrowStatus,
   );
@@ -652,12 +647,9 @@ export default function DealDetailPage() {
     (!targetPayeeMilestone || targetPayeeMilestone.order <= 1
       ? deal.payee_invoice || ""
       : "");
-  const clientCanApprove =
-    milestones.length === 0
-      ? ["work_submitted", "reviewing", "disputed"].includes(deal.status)
-      : milestones.some((milestone) =>
-          ["work_submitted", "completed"].includes(milestone.status),
-        );
+  const clientCanApprove = milestones.some((milestone) =>
+    ["work_submitted", "completed"].includes(milestone.status),
+  );
   const clientCanReject = milestones.some((milestone) =>
     ["work_submitted", "completed"].includes(milestone.status),
   );
@@ -670,15 +662,12 @@ export default function DealDetailPage() {
       (milestone) =>
         milestone.status === "disputed" || milestone.status === "rejected",
     );
-  const hasExitableMilestone =
-    milestones.length === 0
-      ? deal.status !== "disputed"
-      : milestones.some(
-          (milestone) =>
-            !["released", "refunded", "exited", "disputed"].includes(
-              milestone.status,
-            ),
-        );
+  const hasExitableMilestone = milestones.some(
+    (milestone) =>
+      !["released", "refunded", "exited", "disputed"].includes(
+        milestone.status,
+      ),
+  );
 
   return (
     <main className="flex min-h-screen flex-col bg-vault-bg">
@@ -799,7 +788,7 @@ export default function DealDetailPage() {
                   <div className="sm:col-span-2">
                     <dt className="text-ink-500">Preimage Hash</dt>
                     <dd className="font-mono text-xs text-ink-400 break-all">
-                      {deal.preimage_hash}
+                      {deal.preimage_hash || "—"}
                     </dd>
                   </div>
                   <div className="sm:col-span-2">
@@ -1165,12 +1154,6 @@ export default function DealDetailPage() {
                         cancelled; no payout
                       </span>
                     )}
-                    {milestones.length === 0 && deal.status === "released" && (
-                      <span className="flex items-center px-3 py-2 text-sm text-green-400 bg-green-600/10 rounded-lg border border-green-600/30">
-                        <StatusIcon status="released" /> Released —{" "}
-                        {formatCurrency(deal.amount_sats)} paid to your invoice
-                      </span>
-                    )}
                   </div>
                   {showPayeeInvoiceForm && canUpdatePayeeInvoice && (
                     <div className="mt-5 rounded-lg border border-vault-border bg-vault-raised p-4">
@@ -1279,9 +1262,7 @@ export default function DealDetailPage() {
                         Review the delivered work
                       </p>
                       <p className="text-sm text-ink-300">
-                        {milestones.length > 0
-                          ? "Review and approve or reject each submitted milestone in the Milestones section below. Approving releases only that milestone's held escrow; rejecting pauses payout for operator review."
-                          : "Approving releases the already-held escrow to the freelancer; you are not charged again. Rejecting pauses payout for operator review; it does not refund you."}
+                        Review and approve or reject each submitted milestone in the Milestones section below. Approving releases only that milestone&apos;s held escrow; rejecting pauses payout for operator review.
                       </p>
                     </div>
                   )}
@@ -1324,23 +1305,6 @@ export default function DealDetailPage() {
                           .map((m) => `M${m.order}`)
                           .join(", ")}{" "}
                         escrow cancelled; no payout to the freelancer
-                      </span>
-                    )}
-                    {milestones.length === 0 && deal.status === "released" && (
-                      <span className="flex items-center px-3 py-2 text-sm text-green-400 bg-green-600/10 rounded-lg border border-green-600/30">
-                        <StatusIcon status="released" /> Payment confirmed to
-                        the freelancer
-                      </span>
-                    )}
-                    {milestones.length === 0 && deal.status === "disputed" && (
-                      <span className="flex items-center px-3 py-2 text-sm text-yellow-400 bg-yellow-600/10 rounded-lg border border-yellow-600/30">
-                        <StatusIcon status="disputed" /> Submitted work rejected
-                        — held for operator review
-                      </span>
-                    )}
-                    {milestones.length === 0 && deal.status === "refunded" && (
-                      <span className="flex items-center px-3 py-2 text-sm text-gray-400 bg-gray-600/10 rounded-lg border border-gray-600/30">
-                        <StatusIcon status="refunded" /> Escrow refunded
                       </span>
                     )}
                     {(reviewMilestones.length > 0 ||
@@ -1398,32 +1362,8 @@ export default function DealDetailPage() {
                   <h2 className="font-display text-lg font-semibold text-ink-100 mb-4">
                     Milestones
                   </h2>
-                  {milestones.length === 0 ? (
-                    <div className="p-4 rounded-lg border border-vault-border bg-vault-raised/40">
-                      <div className="flex justify-between items-start gap-3">
-                        <div>
-                          <h3 className="font-medium text-ink-100">
-                            #1 Final delivery
-                          </h3>
-                          <p className="text-sm text-ink-500">
-                            Sats: {formatCurrency(deal.amount_sats)} •
-                            Single-step deal
-                          </p>
-                          <p className="mt-1 text-xs text-gold-400">
-                            Work submitted on the deal is recorded here.
-                          </p>
-                        </div>
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border ${getStatusClass(deal.status)}`}
-                        >
-                          <StatusIcon status={deal.status} />{" "}
-                          {getStatusLabel(deal.status)}
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {milestones.map((ms) => (
+                  <div className="space-y-4">
+                    {milestones.map((ms) => (
                         <div
                           key={ms.id}
                           className="p-4 rounded-lg border transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-gold-500"
@@ -1514,8 +1454,7 @@ export default function DealDetailPage() {
                             )}
                         </div>
                       ))}
-                    </div>
-                  )}
+                  </div>
                 </div>
 
                 <div className="vault-card p-6 vault-seam">
