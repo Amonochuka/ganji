@@ -67,12 +67,9 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
   const [copyMessage, setCopyMessage] = useState("");
   const config = statusConfig[deal.status];
   const activeMilestone =
-    deal.milestones?.find((m) =>
-      !["released", "refunded", "exited"].includes(m.status) &&
-      m.status !== "pending",
-    ) ??
-    deal.milestones?.find((m) => m.status === "refunded") ??
-    deal.milestones?.[deal.milestones.length - 1];
+    deal.milestones?.find(
+      (m) => !["released", "refunded", "exited"].includes(m.status),
+    ) ?? deal.milestones?.[deal.milestones.length - 1];
   const statusLabel = activeMilestone
     ? milestoneStatusLabels[activeMilestone.status] ?? config.label
     : config.label;
