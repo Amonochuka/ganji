@@ -70,10 +70,28 @@ history rather than active blockers:
 
 ### Residual Hardening Debt
 
-- `backend/migrations/000003_create_deals_table.up.sql` still contains the
-  legacy `preimage_hash TEXT UNIQUE` column. Milestone mode uses per-milestone
-  `preimage_hash`, and the deal-level column is nullable/deprecated; dropping it
-  requires a follow-up migration once any remaining old rows are confirmed gone.
+- **Legacy `deals` escrow columns cleanup (scheduled next):**
+  `backend/migrations/000003_create_deals_table.up.sql` still has
+  `preimage_hash`, `preimage`, `invoice`, and `checking_id` (plus
+  `GetDealByCheckingID` / `UpdateStatusIfCurrent` in `repository_deals.go` and
+  `!hasMilestones` / `milestones.length === 0` UI fallbacks). All live escrow
+  flows already use `milestones.*`. Best approach:
+  1. Keep `deals.payee_invoice` as the `POST /deals` M1 default fallback.
+  2. Mirror `ActiveMilestone(ms).PreimageHash` onto `DealView.PreimageHash` in
+     `dealViewWithMilestones` so the authenticated `Deal Details` card shows the
+     active milestone's hold hash (while `PublicDeal` continues omitting it).
+  3. Drop `deals.preimage`, `deals.preimage_hash`, `deals.invoice`,
+     `deals.checking_id`, `GetDealByCheckingID`, `UpdateStatusIfCurrent`, the
+     legacy `webhook` fallback, and zero-milestone UI fallbacks.
+- **Minor QA items (scheduled next):**
+  1. `handler_milestones.go` (`CreateMilestone` / `UpdateMilestone`) should map
+     `ErrInvalidTransition` to HTTP `400` instead of `500`, and `UpdateMilestone`
+     should return the updated `milestone`.
+  2. Authenticated client view on `/deals/[dealId]` should expose `Exit Deal`
+     (matching `POST /deals/:dealID/exit`), and the freelancer refresh button
+     should not be labeled `Check Freelancer Status`.
+  3. Frontend BOLT-11 prefix checks (`deals/new` and `deals/[dealId]`) should
+     accept case-insensitive `lnbc`/`lntb`/`lntbs` invoices.
 - The in-process rate limiter assumes a single backend replica. Horizontal
   scaling requires a shared Redis/SQL-backed limiter.
 - `internal/websocket/` is still a stub and no WebSocket route is mounted, so
