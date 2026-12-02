@@ -1780,3 +1780,39 @@ func TestReconcileMilestonePayoutConfirmsAtomically(t *testing.T) {
 		t.Fatalf("repo state must reflect released and payout checking id")
 	}
 }
+
+func TestMilestoneHandlerMapsInvalidTransitionAndReturnsMilestone(t *testing.T) {
+	repo := newFakeDealRepo()
+	service := newTestService(repo)
+	deal := milestoneTestDeal(repo, "deal-1")
+	repo.milestones["ms-1"] = escrowMilestone(deal.ID, "ms-1", 1, MilestoneWorkSubmitted)
+	router := newTestDealRouter(t, service, "freelancer-1", "f@example.com")
+
+	badReq := httptest.NewRequest(http.MethodPatch, "/deals/deal-1/milestones/ms-1", strings.NewReader(`{"status":"released"}`))
+	badReq.Header.Set("Content-Type", "application/json")
+	badResp := httptest.NewRecorder()
+	router.ServeHTTP(badResp, badReq)
+	if badResp.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid milestone transition, got %d: %s", badResp.Code, badResp.Body.String())
+	}
+
+	okReq := httptest.NewRequest(http.MethodPatch, "/deals/deal-1/milestones/ms-1", strings.NewReader(`{"status":"completed"}`))
+	okReq.Header.Set("Content-Type", "application/json")
+	okResp := httptest.NewRecorder()
+	router.ServeHTTP(okResp, okReq)
+	if okResp.Code != http.StatusOK {
+		t.Fatalf("expected 200 on completed transition, got %d: %s", okResp.Code, okResp.Body.String())
+	}
+	if !strings.Contains(okResp.Body.String(), `"milestone"`) {
+		t.Fatalf("expected milestone payload in response, got %s", okResp.Body.String())
+	}
+
+	deal.Status = StatusReleased
+	createReq := httptest.NewRequest(http.MethodPost, "/deals/deal-1/milestones", strings.NewReader(`{"title":"Extra","amount_sats":500,"order":2}`))
+	createReq.Header.Set("Content-Type", "application/json")
+	createResp := httptest.NewRecorder()
+	router.ServeHTTP(createResp, createReq)
+	if createResp.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 adding milestone to released deal, got %d: %s", createResp.Code, createResp.Body.String())
+	}
+}

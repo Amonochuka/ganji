@@ -252,7 +252,7 @@ export default function DealDetailPage() {
 
   async function handleUpdatePayeeInvoice() {
     const invoice = payeeInvoiceInput.trim();
-    if (!invoice.startsWith("lnbc")) {
+    if (!/^ln(bc|tb|tbs)/i.test(invoice)) {
       setActionError("Payee invoice must be a valid Lightning invoice");
       return;
     }
@@ -1079,7 +1079,7 @@ export default function DealDetailPage() {
                           disabled={actionLoading === "refresh status"}
                           isLoading={actionLoading === "refresh status"}
                         >
-                          Check Freelancer Status
+                          Refresh Deal Status
                         </Button>
                         {deal.payout_reset_available && (
                           <span className="flex items-center px-3 py-2 text-sm text-yellow-400">

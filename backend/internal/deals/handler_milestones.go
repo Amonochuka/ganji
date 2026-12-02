@@ -49,7 +49,7 @@ func (h *Handler) CreateMilestone(c *gin.Context) {
 	milestone, err := h.service.CreateMilestone(c.Request.Context(), dealID, req.Title, req.AmountSats, req.Order, req.DeliveryDays)
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrInvalidInput):
+		case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrInvalidTransition):
 			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
@@ -167,7 +167,7 @@ func (h *Handler) UpdateMilestone(c *gin.Context) {
 
 	if err := h.service.UpdateMilestoneStatus(c.Request.Context(), dealID, milestoneID, MilestoneStatus(req.Status), completedAt); err != nil {
 		switch {
-		case errors.Is(err, ErrInvalidInput):
+		case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrInvalidTransition):
 			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
 		case errors.Is(err, ErrMilestoneNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": safeDealMessage(err)})
@@ -177,13 +177,9 @@ func (h *Handler) UpdateMilestone(c *gin.Context) {
 		return
 	}
 
-	// Get the updated milestone
-	h.service.GetMilestoneByID(c.Request.Context(), milestoneID)
-
-	// Notify about milestone move - we'll improve this later
-	// For now, just return success.
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "milestone updated",
-	})
+	resp := gin.H{"message": "milestone updated"}
+	if updated, err := h.service.GetMilestoneByID(c.Request.Context(), milestoneID); err == nil && updated != nil {
+		resp["milestone"] = milestoneViewFrom(*updated)
+	}
+	c.JSON(http.StatusOK, resp)
 }

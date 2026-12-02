@@ -179,7 +179,7 @@ export default function CreateDealPage() {
     if (!title.trim()) return setError("Deal title is required");
     if (!sourcePlatform) return setError("Select the source platform");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail.trim())) return setError("Enter a valid client email");
-    if (!payeeInvoice.trim().startsWith("lnbc")) return setError("Payee invoice must be a valid Lightning invoice (starts with lnbc)");
+    if (!/^ln(bc|tb|tbs)/i.test(payeeInvoice.trim())) return setError("Payee invoice must be a valid Lightning invoice");
 
     const draftMilestones: MilestoneDraft[] = milestones;
     const parsed = draftMilestones.map((m, idx) => {
