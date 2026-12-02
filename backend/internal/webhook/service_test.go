@@ -44,6 +44,9 @@ func (f *fakeDealReader) GetMilestoneByCheckingID(
 	ctx context.Context,
 	checkingID string,
 ) (*deals.Milestone, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	if f.milestone != nil && f.milestone.CheckingID == checkingID {
 		return f.milestone, nil
 	}
@@ -87,31 +90,6 @@ func (f *fakeDealReader) GetDealByID(
 	return nil, deals.ErrDealNotFound
 }
 
-func (f *fakeDealReader) GetDealByCheckingID(
-	ctx context.Context,
-	checkingID string,
-) (*deals.Deal, error) {
-	if f.err != nil {
-		return nil, f.err
-	}
-
-	return f.deal, nil
-}
-
-func (f *fakeDealReader) UpdateStatusIfCurrent(
-	ctx context.Context,
-	dealID string,
-	expected, status deals.Status,
-) (bool, error) {
-	if f.deal == nil || f.deal.Status != expected {
-		return false, nil
-	}
-	f.updatedDealID = dealID
-	f.updatedStatus = status
-	f.deal.Status = status
-	return true, nil
-}
-
 func TestHandlePaymentRequiresAcceptedHoldVerifier(t *testing.T) {
 	paymentChecker := &fakePaymentChecker{
 		payment: &lnbits.CheckPaymentResponse{
@@ -121,8 +99,17 @@ func TestHandlePaymentRequiresAcceptedHoldVerifier(t *testing.T) {
 
 	dealReader := &fakeDealReader{
 		deal: &deals.Deal{
-			ID:     "deal-123",
-			Status: deals.StatusAwaitingPayment,
+			ID:         "deal-123",
+			Status:     deals.StatusAwaitingPayment,
+			AmountSats: 5000,
+		},
+		milestone: &deals.Milestone{
+			ID:           "ms-1",
+			DealID:       "deal-123",
+			CheckingID:   "checking-123",
+			PreimageHash: "hash-1",
+			AmountSats:   5000,
+			Status:       deals.MilestoneAwaitingPayment,
 		},
 	}
 
@@ -158,10 +145,17 @@ func TestHandlePaymentDoesNotLockUnpaidDeal(t *testing.T) {
 
 	dealReader := &fakeDealReader{
 		deal: &deals.Deal{
-			ID:           "deal-123",
-			Status:       deals.StatusAwaitingPayment,
+			ID:         "deal-123",
+			Status:     deals.StatusAwaitingPayment,
+			AmountSats: 5000,
+		},
+		milestone: &deals.Milestone{
+			ID:           "ms-1",
+			DealID:       "deal-123",
+			CheckingID:   "checking-123",
 			PreimageHash: "hash-1",
 			AmountSats:   5000,
+			Status:       deals.MilestoneAwaitingPayment,
 		},
 	}
 
@@ -211,7 +205,7 @@ func TestHandlePaymentHandlesMissingDeal(t *testing.T) {
 	}
 
 	dealReader := &fakeDealReader{
-		err: deals.ErrDealNotFound,
+		err: deals.ErrMilestoneNotFound,
 	}
 
 	service := NewService(dealReader, paymentChecker)
@@ -241,6 +235,12 @@ func TestHandlePaymentDoesNotUpdateAlreadyLockedDeal(t *testing.T) {
 		deal: &deals.Deal{
 			ID:     "deal-123",
 			Status: deals.StatusLocked,
+		},
+		milestone: &deals.Milestone{
+			ID:         "ms-1",
+			DealID:     "deal-123",
+			CheckingID: "checking-123",
+			Status:     deals.MilestoneInProgress,
 		},
 	}
 
@@ -275,6 +275,12 @@ func TestHandlePaymentReturnsLNbitsError(t *testing.T) {
 		deal: &deals.Deal{
 			ID:     "deal-123",
 			Status: deals.StatusAwaitingPayment,
+		},
+		milestone: &deals.Milestone{
+			ID:         "ms-1",
+			DealID:     "deal-123",
+			CheckingID: "checking-123",
+			Status:     deals.MilestoneAwaitingPayment,
 		},
 	}
 
@@ -321,10 +327,17 @@ func TestHandlePaymentLocksOnlyAcceptedHold(t *testing.T) {
 	}
 	dealReader := &fakeDealReader{
 		deal: &deals.Deal{
-			ID:           "deal-123",
-			Status:       deals.StatusAwaitingPayment,
+			ID:         "deal-123",
+			Status:     deals.StatusAwaitingPayment,
+			AmountSats: 5000,
+		},
+		milestone: &deals.Milestone{
+			ID:           "ms-1",
+			DealID:       "deal-123",
+			CheckingID:   "checking-123",
 			PreimageHash: "hash-1",
 			AmountSats:   5000,
+			Status:       deals.MilestoneAwaitingPayment,
 		},
 	}
 	checker := &fakeAcceptedHoldChecker{accepted: true}
@@ -349,10 +362,17 @@ func TestHandlePaymentRejectsPaidButUnacceptedHold(t *testing.T) {
 	}
 	dealReader := &fakeDealReader{
 		deal: &deals.Deal{
-			ID:           "deal-123",
-			Status:       deals.StatusAwaitingPayment,
+			ID:         "deal-123",
+			Status:     deals.StatusAwaitingPayment,
+			AmountSats: 5000,
+		},
+		milestone: &deals.Milestone{
+			ID:           "ms-1",
+			DealID:       "deal-123",
+			CheckingID:   "checking-123",
 			PreimageHash: "hash-1",
 			AmountSats:   5000,
+			Status:       deals.MilestoneAwaitingPayment,
 		},
 	}
 	service := NewService(dealReader, paymentChecker)

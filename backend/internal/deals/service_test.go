@@ -74,7 +74,7 @@ func (f *fakeScanRow) Scan(dest ...any) error {
 	return nil
 }
 
-func TestRepositoryScanDealAllowsNullPreimageHash(t *testing.T) {
+func TestRepositoryScanDealAllowsNullableColumns(t *testing.T) {
 	repo := &Repository{preimageKey: preimageKey("dev-secret")}
 	row := &fakeScanRow{values: []any{
 		"deal-1",
@@ -84,12 +84,6 @@ func TestRepositoryScanDealAllowsNullPreimageHash(t *testing.T) {
 		int64(1000),
 		"telegram",
 		nil,
-		nil,
-		nil,
-		"lnbc-invoice",
-		nil,
-		nil,
-		sql.NullTime{},
 		"share-1",
 		StatusAwaitingPayment,
 		"",
@@ -101,13 +95,13 @@ func TestRepositoryScanDealAllowsNullPreimageHash(t *testing.T) {
 	}}
 	deal, err := repo.scanDeal(row)
 	if err != nil {
-		t.Fatalf("scanDeal should accept NULL preimage_hash: %v", err)
+		t.Fatalf("scanDeal should accept nullable columns: %v", err)
 	}
-	if deal.PreimageHash != "" {
-		t.Fatalf("expected empty preimage hash for null DB value, got %q", deal.PreimageHash)
+	if deal.PayeeInvoice != "" || deal.ResolvedBy != "" {
+		t.Fatalf("expected empty nullable strings, got payee_invoice=%q resolved_by=%q", deal.PayeeInvoice, deal.ResolvedBy)
 	}
-	if deal.Invoice != "lnbc-invoice" {
-		t.Fatalf("expected invoice retained, got %q", deal.Invoice)
+	if deal.ShareToken != "share-1" {
+		t.Fatalf("expected share_token retained, got %q", deal.ShareToken)
 	}
 }
 
@@ -185,15 +179,6 @@ func (f *fakeDealRepo) GetDealByID(ctx context.Context, id string) (*Deal, error
 	return deal, nil
 }
 
-func (f *fakeDealRepo) GetDealByCheckingID(ctx context.Context, checkingID string) (*Deal, error) {
-	for _, deal := range f.deals {
-		if deal.CheckingID == checkingID {
-			return deal, nil
-		}
-	}
-	return nil, ErrDealNotFound
-}
-
 func (f *fakeDealRepo) GetDealForUpdate(ctx context.Context, id string) (*Deal, error) {
 	return f.GetDealByID(ctx, id)
 }
@@ -236,27 +221,6 @@ func (f *fakeDealRepo) UpdateStatus(ctx context.Context, dealID string, status S
 	}
 	deal.Status = status
 	return nil
-}
-
-func (f *fakeDealRepo) UpdateStatusIfCurrent(ctx context.Context, dealID string, expected, status Status) (bool, error) {
-	if f.updateErr != nil {
-		return false, f.updateErr
-	}
-	deal, ok := f.deals[dealID]
-	if !ok {
-		return false, ErrDealNotFound
-	}
-	if f.raceMoveTo != "" {
-		deal.Status = f.raceMoveTo
-		f.raceMoveTo = ""
-		return false, nil
-	}
-	if deal.Status != expected {
-		return false, nil
-	}
-	f.updateCalls = append(f.updateCalls, status)
-	deal.Status = status
-	return true, nil
 }
 
 func (f *fakeDealRepo) UpdateDisputeIfCurrent(ctx context.Context, dealID string, expected Status, reason string) (bool, error) {
@@ -703,10 +667,7 @@ func escrowDeal(repo *fakeDealRepo, id, freelancerID, clientEmail string) *Deal 
 		ClientEmail:  clientEmail,
 		ShareToken:   "share-" + id,
 		Status:       StatusLocked,
-		Preimage:     "aa",
-		PreimageHash: "bb",
 		PayeeInvoice: "lnbc5000payee",
-		CheckingID:   "bb",
 		AmountSats:   5000,
 	}
 	repo.deals[id] = deal
@@ -1606,10 +1567,11 @@ func TestFundDealRefusesUnacceptedHold(t *testing.T) {
 	repo := newFakeDealRepo()
 	deal := lockedDeal(repo, "deal-1", "freelancer-1", "client@example.com")
 	deal.Status = StatusAwaitingPayment
-	deal.CheckingID = "checking-1"
-	deal.Invoice = "lnbc-hold"
-	deal.PreimageHash = "aa"
 	deal.AmountSats = 5000
+	m := addFundedMilestone(repo, deal, 1, 5000, MilestoneAwaitingPayment)
+	m.CheckingID = "checking-1"
+	m.Invoice = "lnbc-hold"
+	m.PreimageHash = "aa"
 
 	escrow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1637,10 +1599,11 @@ func TestFundDealRequiresAcceptedHoldChecker(t *testing.T) {
 	repo := newFakeDealRepo()
 	deal := lockedDeal(repo, "deal-1", "freelancer-1", "client@example.com")
 	deal.Status = StatusAwaitingPayment
-	deal.CheckingID = "checking-1"
-	deal.Invoice = "lnbc-hold"
-	deal.PreimageHash = "aa"
 	deal.AmountSats = 5000
+	m := addFundedMilestone(repo, deal, 1, 5000, MilestoneAwaitingPayment)
+	m.CheckingID = "checking-1"
+	m.Invoice = "lnbc-hold"
+	m.PreimageHash = "aa"
 
 	service := newTestService(repo)
 	if _, err := service.FundDeal(context.Background(), deal.ShareToken, "", "http://localhost:5000", "key"); !errors.Is(err, ErrVerificationUnavailable) {

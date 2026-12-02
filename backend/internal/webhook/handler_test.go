@@ -87,7 +87,15 @@ func TestHandleLNbitsWebhookRejectsBadSignature(t *testing.T) {
 func TestHandleLNbitsWebhookAcceptsValidSignature(t *testing.T) {
 	paymentChecker := &handlerPaymentChecker{paid: true}
 	dealReader := &fakeDealReader{
-		deal: &deals.Deal{ID: "deal-123", Status: deals.StatusAwaitingPayment},
+		deal: &deals.Deal{ID: "deal-123", Status: deals.StatusAwaitingPayment, AmountSats: 5000},
+		milestone: &deals.Milestone{
+			ID:           "ms-1",
+			DealID:       "deal-123",
+			CheckingID:   "checking-123",
+			PreimageHash: "hash-1",
+			AmountSats:   5000,
+			Status:       deals.MilestoneAwaitingPayment,
+		},
 	}
 
 	service := NewService(dealReader, paymentChecker)
@@ -180,8 +188,17 @@ func TestHandleLNbitsWebhookReturnsOKForPaidPayment(t *testing.T) {
 
 	dealReader := &fakeDealReader{
 		deal: &deals.Deal{
-			ID:     "deal-123",
-			Status: deals.StatusAwaitingPayment,
+			ID:         "deal-123",
+			Status:     deals.StatusAwaitingPayment,
+			AmountSats: 5000,
+		},
+		milestone: &deals.Milestone{
+			ID:           "ms-1",
+			DealID:       "deal-123",
+			CheckingID:   "checking-123",
+			PreimageHash: "hash-1",
+			AmountSats:   5000,
+			Status:       deals.MilestoneAwaitingPayment,
 		},
 	}
 
@@ -259,10 +276,17 @@ func TestHandleLNbitsWebhookIgnoresUnpaidPayment(t *testing.T) {
 
 	dealReader := &fakeDealReader{
 		deal: &deals.Deal{
-			ID:           "deal-123",
-			Status:       deals.StatusAwaitingPayment,
+			ID:         "deal-123",
+			Status:     deals.StatusAwaitingPayment,
+			AmountSats: 5000,
+		},
+		milestone: &deals.Milestone{
+			ID:           "ms-1",
+			DealID:       "deal-123",
+			CheckingID:   "checking-123",
 			PreimageHash: "hash-1",
 			AmountSats:   5000,
+			Status:       deals.MilestoneAwaitingPayment,
 		},
 	}
 
@@ -327,7 +351,7 @@ func TestHandleLNbitsWebhookReturnsNotFoundForMissingDeal(t *testing.T) {
 	}
 
 	dealReader := &fakeDealReader{
-		err: deals.ErrDealNotFound,
+		err: deals.ErrMilestoneNotFound,
 	}
 
 	service := NewService(dealReader, paymentChecker)

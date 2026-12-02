@@ -22,15 +22,9 @@ const (
 	StatusRefunded        Status = "refunded"
 )
 
-// Deal mirrors the deals table. A deal is created before its Lightning
-// hold invoice exists — CheckingID starts NULL and gets filled in by
-// creation durable even if LNbits is briefly unavailable. Artifacts
-// (source code, sandboxes, previews) live in their own table — a Deal
-// only describes the transaction itself. Preimage holds the raw hex
-// preimage (needed to settle the hold); PreimageHash is sha256(preimage)
-// for verification and CV anchoring. PayeeInvoice is the freelancer's
-// Lightning destination for the payout leg. Deal-level payout tracking is
-// milestone-only (milestones hold payout fields).
+// Deal mirrors the deals table. Artifacts (source code, sandboxes, previews)
+// live in their own table and per-milestone escrow holds/preimages live on
+// milestones. PayeeInvoice is retained as the M1 default payout destination.
 type Deal struct {
 	ID             string       `json:"id"`
 	FreelancerID   string       `json:"freelancer_id"`
@@ -38,11 +32,7 @@ type Deal struct {
 	Title          string       `json:"title"`
 	AmountSats     int64        `json:"amount_sats"`
 	SourcePlatform string       `json:"source_platform"`
-	PreimageHash   string       `json:"preimage_hash"`
-	Preimage       string       `json:"preimage,omitempty"`
 	PayeeInvoice   string       `json:"payee_invoice,omitempty"`
-	Invoice        string       `json:"invoice"`
-	CheckingID     string       `json:"checking_id"`
 	ShareToken     string       `json:"share_token"`
 	Status         Status       `json:"status"`
 	DisputeReason  string       `json:"dispute_reason"`
@@ -172,9 +162,6 @@ func (d *Deal) View() DealView {
 		Title:          d.Title,
 		AmountSats:     d.AmountSats,
 		SourcePlatform: d.SourcePlatform,
-		PreimageHash:   d.PreimageHash,
-		Invoice:        d.Invoice,
-		CheckingID:     d.CheckingID,
 		ShareToken:     d.ShareToken,
 		Status:         d.Status,
 		DisputeReason:  d.DisputeReason,

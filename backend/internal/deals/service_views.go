@@ -41,6 +41,7 @@ func (s *Service) dealViewWithMilestones(ctx context.Context, deal *Deal) DealVi
 	}
 	view.Milestones = views
 	if active := ActiveMilestone(ms); active != nil {
+		view.PreimageHash = active.PreimageHash
 		view.Invoice = active.Invoice
 		view.CheckingID = active.CheckingID
 		switch active.Status {
@@ -54,6 +55,7 @@ func (s *Service) dealViewWithMilestones(ctx context.Context, deal *Deal) DealVi
 			view.Status = StatusWorkSubmitted
 		}
 	} else {
+		view.PreimageHash = ""
 		view.Invoice = ""
 		view.CheckingID = ""
 	}

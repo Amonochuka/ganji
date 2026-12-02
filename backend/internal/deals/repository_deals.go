@@ -16,16 +16,12 @@ func (r *Repository) CreateDeal(ctx context.Context, deal *Deal) error {
 			title,
 			amount_sats,
 			source_platform,
-			preimage_hash,
-			preimage,
 			payee_invoice,
-			invoice,
-			checking_id,
 			share_token,
 			status
 		)
 		VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+			$1, $2, $3, $4, $5, $6, $7, $8
 		)
 		RETURNING id, created_at;
 	`
@@ -38,11 +34,7 @@ func (r *Repository) CreateDeal(ctx context.Context, deal *Deal) error {
 		deal.Title,
 		deal.AmountSats,
 		deal.SourcePlatform,
-		nullString(deal.PreimageHash),
-		nullString(func() string { v, _ := encryptPreimage(r.preimageKey, deal.Preimage); return v }()),
 		nullString(deal.PayeeInvoice),
-		nullString(deal.Invoice),
-		nullString(deal.CheckingID),
 		deal.ShareToken,
 		deal.Status,
 	)
@@ -63,11 +55,7 @@ const dealColumns = `
 		title,
 		amount_sats,
 		source_platform,
-		preimage_hash,
-		preimage,
 		payee_invoice,
-		invoice,
-		checking_id,
 		share_token,
 		status,
 		dispute_reason,
@@ -80,10 +68,7 @@ const dealColumns = `
 
 func (r *Repository) scanDeal(row interface{ Scan(dest ...any) error }) (*Deal, error) {
 	var (
-		preimageHash sql.NullString
-		preimage     sql.NullString
 		payeeInvoice sql.NullString
-		checkingID   sql.NullString
 		resolvedBy   sql.NullString
 	)
 	deal := &Deal{}
@@ -94,11 +79,7 @@ func (r *Repository) scanDeal(row interface{ Scan(dest ...any) error }) (*Deal, 
 		&deal.Title,
 		&deal.AmountSats,
 		&deal.SourcePlatform,
-		&preimageHash,
-		&preimage,
 		&payeeInvoice,
-		&deal.Invoice,
-		&checkingID,
 		&deal.ShareToken,
 		&deal.Status,
 		&deal.DisputeReason,
@@ -110,14 +91,7 @@ func (r *Repository) scanDeal(row interface{ Scan(dest ...any) error }) (*Deal, 
 	); err != nil {
 		return nil, err
 	}
-	deal.PreimageHash = preimageHash.String
-	decrypted, err := decryptPreimage(r.preimageKey, preimage.String)
-	if err != nil {
-		return nil, err
-	}
-	deal.Preimage = decrypted
 	deal.PayeeInvoice = payeeInvoice.String
-	deal.CheckingID = checkingID.String
 	deal.ResolvedBy = resolvedBy.String
 	return deal, nil
 }
@@ -130,18 +104,6 @@ func (r *Repository) GetDealByID(ctx context.Context, id string) (*Deal, error) 
 			return nil, ErrDealNotFound
 		}
 		return nil, fmt.Errorf("repository: get deal by id: %w", err)
-	}
-	return deal, nil
-}
-
-func (r *Repository) GetDealByCheckingID(ctx context.Context, checkingID string) (*Deal, error) {
-	query := "SELECT" + dealColumns + "FROM deals WHERE checking_id = $1;"
-	deal, err := r.scanDeal(r.q.QueryRowContext(ctx, query, checkingID))
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrDealNotFound
-		}
-		return nil, fmt.Errorf("repository: get deal by checking_id: %w", err)
 	}
 	return deal, nil
 }
@@ -322,24 +284,6 @@ func (r *Repository) UpdateStatus(ctx context.Context, dealID string, status Sta
 	}
 
 	return nil
-}
-
-func (r *Repository) UpdateStatusIfCurrent(ctx context.Context, dealID string, expected, status Status) (bool, error) {
-	query := `
-		UPDATE deals
-		SET status = $1,
-			verified_at = CASE WHEN $1 = 'released' THEN NOW() ELSE verified_at END
-		WHERE id = $2 AND status = $3;
-	`
-	result, err := r.q.ExecContext(ctx, query, status, dealID, expected)
-	if err != nil {
-		return false, fmt.Errorf("repository: conditionally update deal status: %w", err)
-	}
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("repository: conditionally update deal status: %w", err)
-	}
-	return rowsAffected == 1, nil
 }
 
 // UpdateDisputeIfCurrent raises a dispute only if the deal row is still in

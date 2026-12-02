@@ -56,7 +56,7 @@ func TestDealResponsesRedactSecrets(t *testing.T) {
 			t.Errorf("deal response leaks %q: %s", secret, body)
 		}
 	}
-	for _, field := range []string{`"id":"deal-1"`, `"client_email":"client@example.com"`, `"preimage_hash":"bb"`, `"share_token":"share-deal-1"`} {
+	for _, field := range []string{`"id":"deal-1"`, `"client_email":"client@example.com"`, `"preimage_hash":"hash-deal-1-m1"`, `"share_token":"share-deal-1"`} {
 		if !strings.Contains(body, field) {
 			t.Errorf("deal response missing %q: %s", field, body)
 		}
@@ -68,7 +68,7 @@ func TestPublicDealRedactsEscrowSecretsAndBalance(t *testing.T) {
 	repo := newFakeDealRepo()
 	deal := escrowDeal(repo, "deal-pub", "freelancer-1", "client@example.com")
 	deal.ShareToken = "share-pub-secret-check"
-	deal.Preimage = "raw-preimage-secret"
+	repo.milestones["deal-pub-m1"].Preimage = "raw-preimage-secret"
 
 	router := newTestPublicRouter(t, newTestService(repo), "")
 	resp := httptest.NewRecorder()

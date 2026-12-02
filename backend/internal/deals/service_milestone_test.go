@@ -215,8 +215,9 @@ func TestCreateDealWithMilestonesFundsM1Only(t *testing.T) {
 	if deal.AmountSats != 5000 {
 		t.Fatalf("expected deal amount derived as 5000, got %d", deal.AmountSats)
 	}
-	if deal.Invoice == "" || deal.CheckingID == "" {
-		t.Fatal("expected deal.Invoice/CheckingID mirrored from M1")
+	view := service.dealViewWithMilestones(context.Background(), deal)
+	if view.Invoice == "" || view.CheckingID == "" || view.PreimageHash == "" {
+		t.Fatalf("expected view Invoice/CheckingID/PreimageHash mirrored from M1, got %+v", view)
 	}
 	if deal.PayeeInvoice != "lnbc2000payee" {
 		t.Fatalf("expected deal payee invoice mirrored from M1, got %q", deal.PayeeInvoice)
@@ -1434,13 +1435,14 @@ func TestDealViewIncludesMilestonesWithActiveMirror(t *testing.T) {
 	repo.milestones["ms-2"] = escrowMilestone(deal.ID, "ms-2", 2, MilestoneInProgress)
 	repo.milestones["ms-2"].Invoice = "lnbc-active"
 	repo.milestones["ms-2"].CheckingID = "chk-active"
+	repo.milestones["ms-2"].PreimageHash = "hash-active"
 	full := *repo.milestones["ms-1"]
 	view := service.dealViewWithMilestones(context.Background(), deal)
 	if len(view.Milestones) < 2 {
 		t.Fatalf("expected at least 2 milestone views, got %d", len(view.Milestones))
 	}
-	if view.Invoice != "lnbc-active" || view.CheckingID != "chk-active" {
-		t.Fatalf("expected active invoice/checking mirrored, got invoice=%q checking=%q", view.Invoice, view.CheckingID)
+	if view.Invoice != "lnbc-active" || view.CheckingID != "chk-active" || view.PreimageHash != "hash-active" {
+		t.Fatalf("expected active invoice/checking/preimage_hash mirrored, got invoice=%q checking=%q hash=%q", view.Invoice, view.CheckingID, view.PreimageHash)
 	}
 	if view.Status != StatusLocked {
 		t.Fatalf("expected mirrored locked, got %s", view.Status)

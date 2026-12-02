@@ -21,8 +21,6 @@ type DealReader interface {
 	UpdateMilestoneStatusIfCurrent(ctx context.Context, milestoneID string, expected, status deals.MilestoneStatus) (bool, error)
 	UpdateDealStatusFromMilestones(ctx context.Context, dealID string) (deals.Status, error)
 	GetDealByID(ctx context.Context, id string) (*deals.Deal, error)
-	GetDealByCheckingID(ctx context.Context, checkingID string) (*deals.Deal, error)
-	UpdateStatusIfCurrent(ctx context.Context, dealID string, expected, status deals.Status) (bool, error)
 }
 
 // PaymentChecker abstracts the LNbits method needed by the webhook.
@@ -58,8 +56,8 @@ func (s *Service) SetAcceptedHoldChecker(checker deals.AcceptedHoldChecker) {
 }
 
 // HandlePayment processes an LNbits payment notification and transitions the
-// matching milestone (or legacy deal) from awaiting_payment to in_progress/locked
-// only when the escrow node has accepted the hold.
+// matching milestone from awaiting_payment to in_progress (and the parent deal
+// to locked) only when the escrow node has accepted the hold.
 func (s *Service) HandlePayment(ctx context.Context, notification *PaymentNotification) error {
 	if notification.CheckingID == "" {
 		return fmt.Errorf("%w: missing checking_id", ErrMalformedPayload)
@@ -70,45 +68,13 @@ func (s *Service) HandlePayment(ctx context.Context, notification *PaymentNotifi
 	}
 
 	milestone, err := s.repo.GetMilestoneByCheckingID(ctx, notification.CheckingID)
-	if err == nil {
-		return s.handleMilestonePayment(ctx, milestone)
-	}
-	if !errors.Is(err, deals.ErrMilestoneNotFound) {
-		return fmt.Errorf("lookup milestone by checking_id: %w", err)
-	}
-
-	deal, err := s.repo.GetDealByCheckingID(ctx, notification.CheckingID)
 	if err != nil {
-		if errors.Is(err, deals.ErrDealNotFound) {
+		if errors.Is(err, deals.ErrMilestoneNotFound) {
 			return fmt.Errorf("%w: %s", ErrDealNotFound, notification.CheckingID)
 		}
-
-		return fmt.Errorf("lookup deal by checking_id: %w", err)
+		return fmt.Errorf("lookup milestone by checking_id: %w", err)
 	}
-	if deal.Status != deals.StatusAwaitingPayment {
-		return nil
-	}
-	if s.acceptedHolds == nil {
-		return fmt.Errorf("verify accepted hold with escrow node: %w", deals.ErrVerificationUnavailable)
-	}
-
-	accepted, err := s.acceptedHolds.IsAcceptedHold(ctx, deal.PreimageHash, deal.AmountSats)
-	if err != nil {
-		return fmt.Errorf("verify accepted hold with escrow node: %w", err)
-	}
-	if !accepted {
-		return fmt.Errorf("%w: escrow node has not accepted the hold", ErrPaymentFailed)
-	}
-
-	transitioned, err := s.repo.UpdateStatusIfCurrent(ctx, deal.ID, deals.StatusAwaitingPayment, deals.StatusLocked)
-	if err != nil {
-		return fmt.Errorf("transition deal %s to locked: %w", deal.ID, err)
-	}
-	if transitioned && s.email != nil {
-		s.email.PaymentLocked(context.Background(), deal)
-	}
-
-	return nil
+	return s.handleMilestonePayment(ctx, milestone)
 }
 
 func (s *Service) handleMilestonePayment(ctx context.Context, m *deals.Milestone) error {

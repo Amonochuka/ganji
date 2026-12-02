@@ -95,11 +95,6 @@ func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, mile
 	if len(payeeInvoices) > 0 {
 		deal.PayeeInvoice = payeeInvoices[0]
 	}
-	// Deal-level escrow fields mirror the active milestone; no single upfront hold.
-	deal.PreimageHash = ""
-	deal.Preimage = ""
-	deal.Invoice = ""
-	deal.CheckingID = ""
 
 	shareToken, err := generateShareToken()
 	if err != nil {
@@ -120,8 +115,6 @@ func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, mile
 	if err := s.prepareMilestoneHold(ctx, deal, first); err != nil {
 		return err
 	}
-	deal.Invoice = first.Invoice
-	deal.CheckingID = first.CheckingID
 	deal.Status = StatusAwaitingPayment
 
 	tx, err := s.repo.BeginTx(ctx)
@@ -174,8 +167,6 @@ func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, mile
 		return fmt.Errorf("commit transaction: %w", err)
 	}
 
-	deal.Invoice = first.Invoice
-	deal.CheckingID = first.CheckingID
 	deal.Status = StatusAwaitingPayment
 	return nil
 }

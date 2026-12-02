@@ -10,15 +10,10 @@ type DealRepository interface {
 	// Deals
 	CreateDeal(ctx context.Context, deal *Deal) error
 	GetDealByID(ctx context.Context, id string) (*Deal, error)
-	GetDealByCheckingID(ctx context.Context, checkingID string) (*Deal, error)
 	GetDealByShareToken(ctx context.Context, shareToken string) (*Deal, error)
 	ListForUser(ctx context.Context, userID, email string) ([]Deal, error)
 	ListAllDeals(ctx context.Context) ([]Deal, error)
 	UpdateStatus(ctx context.Context, dealID string, status Status) error
-	// UpdateStatusIfCurrent atomically changes a status only when the row is
-	// still in expected. The boolean reports whether this caller won the
-	// transition, which is essential for one-time side effects such as email.
-	UpdateStatusIfCurrent(ctx context.Context, dealID string, expected, status Status) (bool, error)
 	UpdateDisputeIfCurrent(ctx context.Context, dealID string, expected Status, reason string) (bool, error)
 	UpdateDealDisputeReason(ctx context.Context, dealID, reason string) error
 	UpdateDisputeResolution(ctx context.Context, dealID string, status Status, resolvedBy string) error

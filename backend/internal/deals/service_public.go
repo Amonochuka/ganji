@@ -32,10 +32,7 @@ func (s *Service) GetPublicDeal(ctx context.Context, shareToken string) (*Public
 	}
 	ms, _ = s.repo.GetMilestonesByDeal(ctx, deal.ID)
 	views := make([]MilestoneView, 0, len(ms))
-	activeInvoice := deal.Invoice
-	if len(ms) > 0 {
-		activeInvoice = ""
-	}
+	activeInvoice := ""
 	activeStatus := deal.Status
 	payoutResetAvailable := false
 	for i := range ms {
