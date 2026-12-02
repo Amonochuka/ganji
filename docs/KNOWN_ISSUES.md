@@ -38,6 +38,12 @@ funding changes — several notes below are historical and reflect the older
 | 29 | Funding reported `invalid status transition: awaiting_payment → locked` when the webhook/status poll accepted the hold first | 2026-11-20 (commit `261a364`) |
 | 30 | CV entries showed deal total for every anchored row instead of per-milestone amount/title | 2026-12-01 (Issue 6, per-milestone CV breakdown) |
 | 31 | Operator assist refund used `cancelOrphanHold(CheckingID)` without updating milestone/deal status, release could pick `pending` milestones, `resolved_by` was missing from DB/repo, assist handlers read `user_id` instead of `userID`/`email`, and deal detail page miscalculated milestone totals and showed Request Assistance for unsupported states | 2026-12-02 (commits `246ecab`, `3fe95fb`, `1523f5a`) |
+| 32 | LNbits webhook only checked legacy `deals.checking_id` and never updated `milestones` | 2026-12-02 (commit `e3eb59d`) |
+| 33 | `PATCH /deals/:dealID/milestones/:milestoneID` allowed bypassing funding/submission guards and `CreateMilestone` did not sync `deals.amount_sats` | 2026-12-02 (commit `706bb8e`) |
+| 34 | Partial milestone releases stayed hidden on Live CV until the entire deal reached `released` | 2026-12-02 (commit `79fc63a`) |
+| 35 | Assist requests lacked client notification, duplicate-pending guard, and operator UI queue/actions | 2026-12-02 (commit `c0c2f51`) |
+| 36 | Dead legacy deal-status endpoints (`PATCH /deals/:dealID/status`, `ValidTransitions`, unused repo/client methods) | 2026-12-02 (commit `31c6935`) |
+| 37 | Outbound payout ambiguity on `PayInvoice` timeouts/crash windows resolved with `payout_payment_hash` persistence + LND `TrackPaymentV2` (`/v2/router/track/{payment_hash}`) | 2026-12-02 (commit `f4d1083`) |
 
 ## Remaining Issues
 
@@ -72,43 +78,15 @@ history rather than active blockers:
   scaling requires a shared Redis/SQL-backed limiter.
 - `internal/websocket/` is still a stub and no WebSocket route is mounted, so
   there is no socket auth surface yet.
-- **Outbound payout ambiguity:** inbound escrow uses deterministic LND
-  accepted-hold verification, but outbound payouts still confirm from LNbits
-  `paid=true` + wallet status. A timeout before `checking_id` is captured can
-  leave only `payout_attempted_at`; a retry may re-send after the escrow hold
-  settles. There is no stored outgoing `payment_hash`/label, no LND
-  `TrackPaymentV2` or CLN `listpays` lookup, and no MPP/shard state. Fix by
-  persisting one deterministic payout attempt per milestone, resolving protocol
-  state by node primitives before any retry/reset/confirm, and treating unknown
-  or in-flight state as `ErrPayoutInFlight`. See
+- **Outbound payout tracking requires LND REST:** When `LND_REST_URL` is
+  configured, `ReleaseMilestone`, `ReconcileMilestonePayout`, and
+  `PublicResetPayout` persist `payout_payment_hash` before `PayInvoice` and query
+  LND `TrackPaymentV2` (`/v2/router/track/{payment_hash}`) to distinguish
+  `SUCCEEDED`, `IN_FLIGHT` (including MPP shards), `FAILED`, and `UNKNOWN`.
+  Without `LND_REST_URL` (LNbits-only mode), crash-window recovery falls back to
+  LNbits status + manual operator reconciliation; Core Lightning (`listpays`) is
+  not yet implemented. See
   [`MONEY_FLOW.md`](./MONEY_FLOW.md#milestone-escrow-sequential-per-milestone-holds).
-
-### QA Audit (2026-12-02) — Open Bugs & Legacy Dead Code
-
-#### Open Bugs
-
-1. **LNbits webhook (`backend/internal/webhook/service.go`) still targets legacy deal-level fields:**
-   `HandlePayment` looks up `deals` via `GetDealByCheckingID`, checks `IsAcceptedHold(ctx, deal.PreimageHash, deal.AmountSats)`, and calls `UpdateStatusIfCurrent(deal.ID, awaiting_payment, locked)` without updating `milestones`. Because milestone mode leaves `deals.preimage_hash` NULL, stores only M1's `checking_id` on `deals`, and sets `deals.amount_sats` to the sum of all milestones, webhooks fail `IsAcceptedHold` for M1, miss M2+ completely (`ErrDealNotFound`), and never transition `milestones.status`.
-2. **`PATCH /deals/:dealID/milestones/:milestoneID` (`UpdateMilestoneStatus`) bypasses escrow & submission guards:**
-   `backend/internal/deals/service_milestone_crud.go` only blocks `released` and `refunded`. Because `ValidMilestoneTransitions` permits `pending -> in_progress`, `awaiting_payment -> funded`/`in_progress`, and `in_progress -> work_submitted`, a freelancer can mark an unpaid milestone `funded`/`in_progress` or submit work without deliverables/payout invoice, and deal status is not synced via `UpdateDealStatusFromMilestones`.
-3. **`POST /deals/:dealID/milestones` (`CreateMilestone`) desyncs `deals.amount_sats`:**
-   `backend/internal/deals/service_milestone_crud.go` inserts milestones without updating `deals.amount_sats`, without rejecting closed/terminal deals, and without checking duplicate `order` values.
-4. **Partial milestone releases hidden from Live CV until the entire deal is `released`:**
-   `ListEntries` and `releasedArtifactSelector` in `backend/internal/cv/repository.go` require `d.status = 'released'` alongside `m.status = 'released'`, hiding released earlier milestones while later milestones are still open.
-5. **Missing Operator UI/client for assists & mismatched response type:**
-   Backend exposes `GET /assists` and `POST /assists/:assist_id/resolve` (`handler_arbitration.go`), but `frontend/src/lib/api/client.ts` only implements `requestAssist` (typed as `{ assist: OperatorAssist }` while `handler_exit_assist.go` returns `{"message": ...}`), and `frontend/src/app/operator/disputes/page.tsx` has no assists queue or resolution actions.
-6. **Assist request fairness, deduplication & status-check gaps:**
-   - **No client notification / grace window:** `RequestAssist` (`service_exit_assist.go`) only logs to stdout and does not notify the client by email when a freelancer escalates to an operator (and has no grace-window/client-check guard before `"release"`). Adding a client notification (or requiring a grace window / client check by the operator) closes this gap.
-   - **Duplicate pending assists:** `RequestAssist` does not check for an existing `pending` assist on the same deal, allowing duplicate spam.
-   - **DB vs mirrored status divergence:** `RequestAssist` validates DB `deal.Status` (excluding `StatusLocked`), whereas the deal detail UI gates on mirrored `DealView.Status` (`ActiveMilestone`), which can diverge on multi-milestone deals and leaves funded/in-progress (`locked`) deals unable to request help.
-
-#### Legacy Dead Code to Remove
-
-- **`PATCH /deals/:dealID/status` (`Handler.UpdateDealStatus` / `Service.UpdateStatus`)** in `handler_routes.go`, `handler_deals.go`, and `service_workflow.go` (only allows direct `deals.status` transition to `reviewing`, unused by frontend, out of sync with milestones).
-- **`ValidTransitions` / `CanTransition` & `StatusReviewing` (`"reviewing"`)** in `types.go` and leftover references in `deals` / `frontend/` (no milestone state maps to `reviewing`).
-- **Unused `DealRepository` methods** in `types_interfaces.go` and `repository_deals.go`: `ListByFreelancer`, `UpdateMilestonePayeeInvoices` (plural), and `UpdateStatusIfCurrent` (once `webhook/service.go` is migrated to milestones).
-- **Zero-milestone (`milestones.length === 0`) legacy UI & service fallbacks** in `frontend/src/app/deals/[dealId]/page.tsx`, `frontend/src/app/public/deals/[shareToken]/page.tsx`, `frontend/src/app/operator/disputes/page.tsx`, and `service_artifacts.go` (milestone creation is mandatory in `CreateDealWithMilestones`).
-- **Unused frontend API client methods** in `frontend/src/lib/api/client.ts`: `disputeDeal`, `createMilestone`, and `updateMilestone`.
 
 ## Not Built / Next
 

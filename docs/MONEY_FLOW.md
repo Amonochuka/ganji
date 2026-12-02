@@ -174,10 +174,10 @@ In milestone mode there is **no single upfront deal hold**. Each milestone is it
  2. Client pays the M1 invoice — directly or via `POST /public/deals/:shareToken/fund` with optional `milestone_id` → accepted-hold verification on Es moves `awaiting_payment → funded → in_progress` (LNbits `paid=true` alone is not enough for public funding). `refreshMilestonePayment` runs on `SubmitWork`, public views, freelancer polling, and the webhook via `CheckPayment`. Milestone holds have per-milestone escrow/payout tracking fields (migration `000008`).
  3. Freelancer submits the active milestone (`funded`/`in_progress` → `work_submitted`) with at least one deal-level artifact; `awaiting_payment` blocks submit.
   4. Client accepts the submitted milestone (`POST /public/deals/:shareToken/milestones/:milestoneID/accept-next`, client JWT + email match; refreshes the accepted hold on Es first) → `releaseMilestoneViaCanonicalPath` → `ReleaseMilestone` (see below) → `released` (paid). It does not fund or start the next milestone; fund M2 separately. Final milestone released → deal `released`.
- 5. **Canonical payout (`ReleaseMilestone`)** — the only path to `released`/paid: lock + durable milestone payout-attempt commit, settle hold on Es, pay Fre directly, then re-lock/record `payout_checking_id` + `released`. Policy: confirmed paid → release without re-pay; confirmed failed after settled hold handled conservatively; ambiguous/in-flight/unknown → in-flight error. Hung payouts are reconciled by operator milestone reconcile (`confirm_payout`/`reset_payout`). **Escrow mandatory:** no hold → "fund it first" error; never marked paid.
- 6. **Reject → independent review:** public reject (only from `work_submitted`/`completed`) does **not** reveal `R` and does **not** settle, cancel, or fail the HTLC; no auto-refund. Milestone → `disputed`, hold stays. Operator `POST /disputes/deals/:dealID/milestones/:milestoneID/resolve`: `release` → canonical `ReleaseMilestone` (arbiter reveals `R`, pays Fre) + advance sequence; `refund` → `CancelHold` + `refunded` (idempotent, no `R`; does not auto-fund next).
- 7. **Exit (symmetric):** pre-submission → cancel/refund the open hold(s) (or let expiry return them), not paid to Fre; post-submission → no money move, milestone → `disputed` (hold stays) for review. Refund never uses `R`.
- 8. **Request assistance (freelancer):** `POST /deals/:dealID/assist` records an `operator_assists` row for the deal-associated freelancer when the deal is in `awaiting_payment/work_submitted/reviewing/disputed`. Operator resolves via arbitration routes (`GET /assists`, `POST /assists/:assist_id/resolve`, `release|refund`) using canonical release/cancel-hold paths. This is separate from client share-link exit/reject flows.
+  5. **Canonical payout (`ReleaseMilestone`)** — the only path to `released`/paid: lock + decode payee invoice + durable milestone payout-attempt commit (`payout_attempted_at` + `payout_payment_hash`), settle hold on Es, pay Fre directly, then re-lock/record `payout_checking_id` + `released`. When `LND_REST_URL` is configured, Phase 1/2/reset/reconcile consult LND `TrackPaymentV2` (`/v2/router/track/{payment_hash}`) so confirmed payouts finalize without re-paying, `IN_FLIGHT`/MPP shards return `ErrPayoutInFlight`, and only node-confirmed `FAILED` (or `UNKNOWN` with settled hold) allows retry. Hung payouts can also be reconciled by operator milestone reconcile (`confirm_payout`/`reset_payout`). **Escrow mandatory:** no hold → "fund it first" error; never marked paid.
+  6. **Reject → independent review:** public reject (only from `work_submitted`/`completed`) does **not** reveal `R` and does **not** settle, cancel, or fail the HTLC; no auto-refund. Milestone → `disputed`, hold stays. Operator `POST /disputes/deals/:dealID/milestones/:milestoneID/resolve`: `release` → canonical `ReleaseMilestone` (arbiter reveals `R`, pays Fre) + advance sequence; `refund` → `CancelHold` + `refunded` (idempotent, no `R`; does not auto-fund next).
+  7. **Exit (symmetric):** pre-submission → cancel/refund the open hold(s) (or let expiry return them), not paid to Fre; post-submission → no money move, milestone → `disputed` (hold stays) for review. Refund never uses `R`.
+  8. **Request assistance (freelancer):** `POST /deals/:dealID/assist` records a deduplicated `pending` `operator_assists` row for the deal-associated freelancer on any non-terminal deal and emails both parties (`AssistRequested`). Operator resolves via arbitration routes (`GET /assists`, `POST /assists/:assist_id/resolve`, `release|refund`) using canonical `releaseMilestoneViaCanonicalPath` / `cancelMilestoneHold` paths and records `resolved_by` / `resolved_at`. This is separate from client share-link exit/reject flows.
 
 `completed` (if used) = approved/payout-pending, never paid; only `released` means money moved (terminal).
 
@@ -186,25 +186,16 @@ In milestone mode there is **no single upfront deal hold**. Each milestone is it
 > stream, HTTP timeout, or worker crash only means the caller lost visibility.
 > The node may have locked liquidity and dispatched an HTLC, or may never have
 > accepted the request. Never classify timeout/deadline-exceeded as a failed
-> payout, and never re-send solely from that inference. Separate transport
-> health from protocol state by persisting a deterministic outgoing payment
-> identity (`payment_hash`/label) and querying node state before retrying: LND
-> `TrackPaymentV2` by 32-byte `payment_hash`, Core Lightning `listpays` by caller
-> label. MPP makes this stricter because shards can remain in flight while other
-> shards fail and retry; terminal failure must come from the Lightning node's
-> payment state, not from the transport error. The inbound hold path already
-> follows this principle through LND accepted-hold verification; the outbound
-> payout path is the hardening target described in
-> [`KNOWN_ISSUES.md`](./KNOWN_ISSUES.md#residual-hardening-debt).
+> payout, and never re-send solely from that inference. Ganji separates transport
+> health from protocol state by persisting the decoded `payout_payment_hash` on
+> the milestone before calling `PayInvoice`, and querying LND `TrackPaymentV2`
+> (`/v2/router/track/{payment_hash}`) before retrying, confirming, or resetting
+> (blocking retries/resets whenever shards are `IN_FLIGHT` or `SUCCEEDED`).
 
 ### Hold-Expiry Sweep (background, `LNBITS_HOLD_SWEEP_INTERVAL_SECONDS`, default 6 h)
-Reconciles stale open deals with LNbits. If LNbits reports
-`UNPAID`/`EXPIRED`/`CANCELLED` — the network already returned any funds —
-the deal becomes `refunded`. Holds still held/settled are left alone. This
-is the backstop for an expired-but-never-refunded hold sitting in
-`awaiting_payment` forever. Now also covers `locked`, `work_submitted`,
-`reviewing`, and `disputed` states.
-
-The sweep reconciles **deal-level** holds only (`deal.CheckingID`). In
-milestone mode it checks the mirrored M1 `checking_id`; later per-milestone
-holds have no sweep coverage yet (stale M2+ holds need explicit handling — see `MILESTONE_REDESIGN_NOTES.md` Outstanding).
+Reconciles open deals' milestones with LNbits (`SweepExpiredHolds`). If LNbits
+reports `EXPIRED`/`CANCELLED` (or `UNPAID` on an already-funded milestone), the
+network already returned any funds — the milestone becomes `refunded` and
+`UpdateDealStatusFromMilestones` updates the deal. Holds still held/settled are
+left alone. Covers all open deal states (`awaiting_payment`, `locked`,
+`work_submitted`, `reviewing`, `disputed`) across all milestones.

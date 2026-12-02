@@ -571,41 +571,16 @@ Freelancer replaces the payout destination for the **active milestone** while th
 }
 ```
 
-### `PATCH /deals/:dealID/status`
-
-Transition deal status (freelancer). Validated against the state machine.
-
-**Request**
-```json
-{
-  "status": "work_submitted"
-}
-```
-
-**Response `200`**
-```json
-{
-  "message": "deal status updated"
-}
-```
-
-**Valid transitions (freelancer-driven workflow only):**
-```
-locked → work_submitted
-work_submitted → reviewing
-```
-
-Work submission requires `locked` (**Funds Held**), which in turn requires accepted-hold verification on Es.
-
-The **money states** (`locked`, `released`, `disputed`, `refunded`) are backend-only: they are set by payment detection, milestone acceptance, and dispute, never by this endpoint.
-
 ### Milestones
 
 In milestone mode each milestone is its own escrow leg with its own hold invoice. Milestone statuses: `pending → awaiting_payment → funded → in_progress → work_submitted → (completed →) released`, with `rejected`/`disputed` for work under review (hold stays), `refunded`/`exited` terminal. `funded` is entered only after accepted-hold verification on Es (LNbits `paid=true` alone is not enough). `released` = hold settled + freelancer paid (terminal, paid). `completed` = payout-pending, never paid. See `DEAL_LIFECYCLE.md` for the full transition table.
 
-- `POST /deals/:dealID/milestones` (freelancer) — create an additional milestone on an existing deal. Body: `{title, amount_sats, order, delivery_days?}` (order ≥ 1; delivery days 1–3650, default 7). Explicit `work_start_at`/`work_due_at` are accepted at deal creation via `POST /deals`; this endpoint accepts `delivery_days` only. Status starts `pending` (unfunded); it is funded only in sequence.
+- `POST /deals/:dealID/milestones` (freelancer) — create an additional milestone on an open deal (syncs `deals.amount_sats`). Body: `{title, amount_sats, order, delivery_days?}` (order ≥ 1; delivery days 1–3650, default 7). Explicit `work_start_at`/`work_due_at` are accepted at deal creation via `POST /deals`; this endpoint accepts `delivery_days` only. Status starts `pending` (unfunded); it is funded only in sequence.
 - `GET /deals/:dealID/milestones` (freelancer or client by email) — list milestones ordered by `order`. Response includes `delivery_days`, optional `work_start_at`/`work_due_at`, and `due_at` (explicit due date preferred, otherwise `funded_at + delivery_days`), as well as `{id, title, amount_sats, order, status, invoice?, completed_at?, created_at}`.
-- `PATCH /deals/:dealID/milestones/:milestoneID` (freelancer) — update milestone status. Body: `{status, completed_at? (RFC3339)}`. Thin status write; money-moving outcomes (`released`/`paid`) must still go through the canonical escrow path — a milestone with no hold cannot be marked paid via this endpoint alone.
+- `PATCH /deals/:dealID/milestones/:milestoneID` (freelancer) — update non-escrow post-submission milestone completion (`work_submitted → completed` only). Body: `{status, completed_at? (RFC3339)}`. All escrow/funding/submission/dispute/exit/release/refund transitions are rejected here and must use their dedicated workflow endpoints.
+- `POST /deals/:dealID/assist` (freelancer) — request operator assistance on an open deal (deduplicated to one pending assist per deal; notifies both parties). Body: `{reason}`.
+- `GET /assists` (operator) — list assistance requests (optional `?deal_id=` and `?freelancer_id=` filters).
+- `POST /assists/:assist_id/resolve` (operator) — resolve a pending assist request (`{"resolution":"release"|"refund"}`) and record `resolved_by` / `resolved_at`.
 
 Auth/portal behavior in milestone mode:
 

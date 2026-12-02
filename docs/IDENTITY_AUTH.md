@@ -30,8 +30,8 @@
 | `GET /deals/:id` | ✓ | ✓ | ✓ |
 | `GET /deals/:id/payment` | ✓ | ✗ | ✓ |
 | `POST /deals/wallet/invoice` | ✓ (any authenticated) | ✓ (any authenticated) | ✓ (any authenticated) |
-| `PATCH /deals/:id/status` | ✓ (non-money) | ✗ | ✓ |
 | `POST /deals/:id/submit` | ✓ | ✗ | ✗ |
+| `POST /deals/:id/assist` | ✓ | ✗ | ✗ |
 | `POST /deals/:id/dispute` | ✗ | ✓ | ✗ |
 | `PATCH /deals/:id/payee-invoice` | ✓ | ✗ | ✗ |
 | `POST /deals/:id/share-link` | ✓ | ✗ | ✗ |
@@ -53,6 +53,8 @@
 | `GET /deals/:id/artifacts/:artifactID/download` | ✓ | ✓ | ✓ |
 | `GET /disputes` | ✗ | ✗ | ✓ |
 | `POST /disputes/:id/resolve` | ✗ | ✗ | ✓ |
+| `GET /assists` | ✗ | ✗ | ✓ |
+| `POST /assists/:assist_id/resolve` | ✗ | ✗ | ✓ |
 | `POST /deals/:dealID/milestones/:milestoneID/reconcile` | ✗ | ✗ | ✓ |
 | `GET /cv/:slug` | public | public | public |
 | `GET /cv/:slug/verify/:entryID` | public | public | public |

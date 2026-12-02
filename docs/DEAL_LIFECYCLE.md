@@ -1,8 +1,9 @@
 # Deal Lifecycle (State Machine)
 
-Defined in `backend/internal/deals/types.go` (`ValidTransitions`) and mirrored
-by the DB `CHECK` constraint in
-`backend/migrations/000003_create_deals_table.up.sql`.
+Defined in `backend/internal/deals/types.go` (`ValidMilestoneTransitions`) and
+derived onto the `deals` table via `UpdateDealStatusFromMilestones`, mirrored
+by the DB constraints in `backend/migrations/000003_create_deals_table.up.sql`
+and `backend/migrations/000008_create_milestones_table.up.sql`.
 
 ## State Diagram
 
@@ -114,9 +115,11 @@ Milestone statuses (from `ValidMilestoneTransitions` in `backend/internal/deals/
 
 ## Rules That Keep Money Honest
 
-- The freelancer's generic `PATCH /deals/:dealID/status` **cannot** set
-  `locked`, `released`, `disputed`, or `refunded`. Those money states are set
-  only by the backend: payment detection, milestone acceptance, dispute, or arbitration.
+- The freelancer's `PATCH /deals/:dealID/milestones/:milestoneID` endpoint
+  **cannot** set funding, submission, dispute, exit, `released`, or `refunded`
+  states. Those transitions are enforced exclusively by dedicated backend
+  endpoints (payment detection, `SubmitMilestoneWork`, milestone acceptance,
+  rejection/dispute, exit, or operator resolution).
 - `released` is only reachable through a **successful network settle** on Es
   (revealing `R` proves the client really funded the hold and pays Fre directly;
   there is no Ganji settlement wallet).
