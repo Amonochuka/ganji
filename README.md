@@ -103,7 +103,7 @@ cd frontend && npx tsc --noEmit && npm run build
 Key backend environment variables (see `backend/.env.example` and [`docs/ENVIRONMENT.md`](./docs/ENVIRONMENT.md) for the full reference):
 
 - **Core:** `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET` (32+ chars), `PREIMAGE_ENCRYPTION_KEY` (32+ chars in production)
-- **LNbits:** `LNBITS_URL`, `LNBITS_API_KEY`, `LNBITS_ADMIN_KEY` (required for settle/cancel/payout), `LNBITS_WEBHOOK_SECRET`, `LNBITS_HOLD_INVOICE_EXPIRY_SECONDS` (default 30 days), `LNBITS_HOLD_SWEEP_INTERVAL_SECONDS` (default 6 hours)
+- **LNbits:** `LNBITS_URL`, `LNBITS_API_KEY`, `LNBITS_ADMIN_KEY` (required for settle/cancel/payout), `LNBITS_WEBHOOK_SECRET`, `LNBITS_HOLD_INVOICE_EXPIRY_SECONDS` (fallback 30-day hold expiry when a milestone has no work due date), `LNBITS_HOLD_SWEEP_INTERVAL_SECONDS` (default 6 hours). Milestone holds and payout invoices expire at `work_due_at + review_days + 1 day`.
 - **LND REST:** `LND_REST_URL`, `LND_REST_CERT_PATH`, `LND_REST_MACAROON_PATH` — enables deterministic accepted-hold verification (`/v1/invoice/...`) and outbound payout tracking (`TrackPaymentV2` via `/v2/router/track/...`)
 - **Operators & Verification:** `OPERATOR_EMAILS` (comma-separated operator promotion at boot), `OTS_ESPLORA_URL` (optional live chain check for OpenTimestamps), `OTS_UPGRADE_INTERVAL_SECONDS` (default 6 hours)
 - **Frontend:** `NEXT_PUBLIC_API_URL` (in `frontend/.env.local`)

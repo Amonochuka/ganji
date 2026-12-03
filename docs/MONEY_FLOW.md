@@ -37,8 +37,11 @@ internal to the service layer.
    (the freelancer's payout destination).
  2. Generate a 32-byte random **preimage `R`**; store `preimage` + `preimage_hash`.
  3. Generate the shareable-link **`share_token`** (see SHARE_LINK.md).
- 4. `lnbits.CreateHoldInvoice` on `polar-n3-Es` → hold invoice + `checking_id`;
-    `memo = title` (hold expiry: `LNBITS_HOLD_INVOICE_EXPIRY_SECONDS`, default 30 days).
+  4. `lnbits.CreateHoldInvoice` on `polar-n3-Es` → hold invoice + `checking_id`;
+     `memo = title`. Expiry is per-milestone: `work_due_at + review_days + 1 day`
+     allowance, so the client can review after the submission deadline. Only
+     milestones with no explicit work dates fall back to
+     `LNBITS_HOLD_INVOICE_EXPIRY_SECONDS` (default 30 days).
 5. Insert the deal (transaction, `status = awaiting_payment`).
 
 No money moves on creation.
@@ -106,7 +109,7 @@ Ganji. This is not built yet and must not weaken the accepted-hold requirement.
 
 Protected. Body: `{wallet_url, wallet_key, amount_sats, memo?, expiry_seconds?}` (`memo` defaults
 to `Ganji payout`). Same transient-key and URL rules as public funding. Creates
-a regular invoice through the linked wallet; it does not move escrow funds. The frontend derives `expiry_seconds` from the active milestone's explicit work due date so payout invoices do not expire on a fixed 30-day schedule.
+a regular invoice through the linked wallet; it does not move escrow funds. The frontend derives `expiry_seconds` from the active milestone as `work_due_at + review_days + 1 day` allowance, so the payout invoice stays payable through the client's review window instead of dying at the submission deadline. The backend rejects a payee invoice that expires before that window ends (`validatePayeeInvoiceCoversReview`).
 
 ## Paths That Move Money
 

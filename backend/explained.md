@@ -388,7 +388,7 @@ hold, err := lnbits.CreateHoldInvoice(CreateHoldInvoiceRequest{
 | **Hold invoice** | Backed by Es LND. Funds are `ACCEPTED` (held), not settled, until `R` is revealed. |
 | **Webhook** | Attached per-invoice, but best-effort: it and `CheckPayment` require Es accepted-hold verification. LNbits `paid=true` is not proof. |
 | **Checker** | `LND_REST_URL` / `LND_REST_CERT_PATH` / `LND_REST_MACAROON_PATH` on Es; missing checker blocks locking (`FundDeal` returns `503`). |
-| **Expiry** | Default 30 days (2,592,000 sec). After expiry, LNbits auto-cancels, funds return to payer. |
+| **Expiry** | Per-milestone, derived from the schedule: `work_due_at + review_days + 1 day` allowance. `work_due_at` is only the freelancer's submission deadline; the extra review window lets the client approve/reject before the hold and payout invoices expire. Only when a milestone has no explicit work dates does the `LNBITS_HOLD_INVOICE_EXPIRY_SECONDS` default (30 days) apply. After expiry, LNbits auto-cancels, funds return to payer. |
 
 ### Preimage Lifecycle
 
@@ -745,7 +745,7 @@ func (c *Client) SettleHold(ctx, preimage) (*SimpleInvoiceResponse, error) {
 | `LND_REST_MACAROON_PATH` | ✅ | — | Es admin macaroon path (e.g., `/home/amonoff/.polar/networks/3/volumes/lnd/Es/data/chain/bitcoin/regtest/admin.macaroon`) |
 | `PORT` | ❌ | 8080 | HTTP listen port |
 | `FRONTEND_URLS` | ❌ | localhost:3000 | CORS origins, comma-separated (singular `FRONTEND_URL` accepted as fallback) |
-| `LNBITS_HOLD_INVOICE_EXPIRY_SECONDS` | ❌ | 2,592,000 | Unpaid hold invoice expiry (30 days); separate from the per-milestone delivery estimate, which starts when funded |
+| `LNBITS_HOLD_INVOICE_EXPIRY_SECONDS` | ❌ | 2,592,000 | Fallback hold-invoice expiry (30 days) used only when a milestone has no explicit `work_due_at`. Milestones with work dates expire at `work_due_at + review_days + 1 day` |
 | `LNBITS_HOLD_SWEEP_INTERVAL_SECONDS` | ❌ | 21,600 | Sweep interval (6 hours) |
 | `STORAGE_PATH` | ❌ | ./uploads | Local artifact storage path |
 | `MAX_UPLOAD_BYTES` | ❌ | 10,485,760 | Max artifact size (10MB) |
