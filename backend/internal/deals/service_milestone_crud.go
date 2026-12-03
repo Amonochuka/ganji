@@ -53,6 +53,7 @@ func (s *Service) CreateMilestone(ctx context.Context, dealID, title string, amo
 		AmountSats:   amountSats,
 		Order:        order,
 		DeliveryDays: days,
+		ReviewDays:   defaultMilestoneReviewDays,
 		Status:       MilestonePending,
 		CompletedAt:  sql.NullTime{},
 	}
