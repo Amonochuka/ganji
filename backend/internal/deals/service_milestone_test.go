@@ -241,8 +241,12 @@ func TestCreateDealWithMilestonesFundsM1Only(t *testing.T) {
 	if atomic.LoadInt32(&ln.createHoldCount) != 1 {
 		t.Fatalf("expected exactly 1 hold invoice (M1), got %d", atomic.LoadInt32(&ln.createHoldCount))
 	}
-	if ln.lastHoldExpiry != 5*86400 {
-		t.Fatalf("expected M1 hold expiry from delivery_days, got %d", ln.lastHoldExpiry)
+	if mls[0].ReviewDays != defaultMilestoneReviewDays {
+		t.Fatalf("expected M1 review days to default to %d, got %d", defaultMilestoneReviewDays, mls[0].ReviewDays)
+	}
+	wantExpiry := int64(5+defaultMilestoneReviewDays+1) * 86400
+	if ln.lastHoldExpiry != wantExpiry {
+		t.Fatalf("expected M1 hold expiry delivery_days + review + allowance (%d), got %d", wantExpiry, ln.lastHoldExpiry)
 	}
 }
 
@@ -335,8 +339,9 @@ func TestFundMilestoneUsesPerMilestoneExpiry(t *testing.T) {
 	if err := service.FundMilestone(context.Background(), deal, &mls[1]); err != nil {
 		t.Fatalf("fund M2: %v", err)
 	}
-	if len(ln.holdExpiries) < 2 || ln.holdExpiries[1] != 50*86400 {
-		t.Fatalf("expected M2 hold expiry 50 days, got %v", ln.holdExpiries)
+	wantExpiry := int64(50+defaultMilestoneReviewDays+1) * 86400
+	if len(ln.holdExpiries) < 2 || ln.holdExpiries[1] != wantExpiry {
+		t.Fatalf("expected M2 hold expiry %d (50 days + review + allowance), got %v", wantExpiry, ln.holdExpiries)
 	}
 }
 
@@ -361,9 +366,11 @@ func TestWorkDatesDriveMilestoneScheduleAndHoldExpiry(t *testing.T) {
 	if mls[0].DeliveryDays != 5 {
 		t.Fatalf("expected 5 delivery days from work dates, got %d", mls[0].DeliveryDays)
 	}
-	want := int64(due.Sub(before).Seconds())
+	// Hold expiry must be due date + review window + one-day allowance, not
+	// the due date itself, so the client still has time to review.
+	want := int64(due.Add((defaultMilestoneReviewDays + 1) * 24 * time.Hour).Sub(before).Seconds())
 	if ln.lastHoldExpiry < want-10 || ln.lastHoldExpiry > want+10 {
-		t.Fatalf("expected hold expiry near due date (%d), got %d", want, ln.lastHoldExpiry)
+		t.Fatalf("expected hold expiry near due date + review + allowance (%d), got %d", want, ln.lastHoldExpiry)
 	}
 }
 
@@ -375,8 +382,28 @@ func TestMilestoneHoldExpiryPrefersExplicitDueDate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("milestoneHoldExpirySeconds: %v", err)
 	}
-	if got != int64(71*time.Hour/time.Second) {
-		t.Fatalf("expected expiry until explicit due date, got %d", got)
+	want := int64(due.Add((defaultMilestoneReviewDays + 1) * 24 * time.Hour).Sub(now.Add(time.Hour)) / time.Second)
+	if got != want {
+		t.Fatalf("expected expiry until explicit due date + review + allowance (%d), got %d", want, got)
+	}
+}
+
+func TestMilestoneHoldExpiryHonorsExplicitReviewWindow(t *testing.T) {
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	due := now.Add(72 * time.Hour)
+	m := Milestone{
+		DeliveryDays: 999,
+		ReviewDays:   8,
+		WorkDueAt:    sql.NullTime{Time: due, Valid: true},
+	}
+	got, err := milestoneHoldExpirySeconds(&m, now)
+	if err != nil {
+		t.Fatalf("milestoneHoldExpirySeconds: %v", err)
+	}
+	// due (72h) + review (8d) + allowance (1d)
+	want := int64((72*time.Hour + 9*24*time.Hour) / time.Second)
+	if got != want {
+		t.Fatalf("expected expiry due + 8 review days + 1 allowance day (%d), got %d", want, got)
 	}
 }
 
