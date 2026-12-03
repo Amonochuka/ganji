@@ -58,6 +58,9 @@ func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, mile
 		if err := normalizeMilestoneSchedule(&milestones[i]); err != nil {
 			return err
 		}
+		if err := normalizeMilestoneReview(&milestones[i]); err != nil {
+			return err
+		}
 		if milestones[i].DeliveryDays == 0 {
 			milestones[i].DeliveryDays = 7
 		} else if milestones[i].DeliveryDays < 1 || milestones[i].DeliveryDays > maxMilestoneScheduleDays {
@@ -87,7 +90,16 @@ func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, mile
 			// invoices are created in the freelancer's wallet.
 			continue
 		}
-		if err := s.validatePayeeInvoiceAmount(ctx, invoice, milestones[i].AmountSats); err != nil {
+		decoded, err := s.decodeAndValidatePayeeInvoice(ctx, invoice, milestones[i].AmountSats)
+		if err != nil {
+			return err
+		}
+		reviewScoped := &Milestone{
+			AmountSats: milestones[i].AmountSats,
+			ReviewDays: milestones[i].ReviewDays,
+			WorkDueAt:  nullTimeFromPtr(milestones[i].WorkDueAt),
+		}
+		if err := validatePayeeInvoiceCoversReview(decoded, reviewScoped); err != nil {
 			return err
 		}
 		payeeInvoices[i] = invoice
@@ -106,6 +118,7 @@ func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, mile
 		Title:        milestones[0].Title,
 		AmountSats:   milestones[0].AmountSats,
 		DeliveryDays: milestones[0].DeliveryDays,
+		ReviewDays:   milestones[0].ReviewDays,
 		PayeeInvoice: payeeInvoices[0],
 		WorkStartAt:  nullTimeFromPtr(milestones[0].WorkStartAt),
 		WorkDueAt:    nullTimeFromPtr(milestones[0].WorkDueAt),
@@ -135,7 +148,7 @@ func (s *Service) CreateDealWithMilestones(ctx context.Context, deal *Deal, mile
 	}
 
 	for i, mi := range milestones {
-		m := &Milestone{DealID: deal.ID, Title: mi.Title, AmountSats: mi.AmountSats, DeliveryDays: mi.DeliveryDays, PayeeInvoice: payeeInvoices[i], WorkStartAt: nullTimeFromPtr(mi.WorkStartAt), WorkDueAt: nullTimeFromPtr(mi.WorkDueAt), Order: i + 1, Status: MilestonePending}
+		m := &Milestone{DealID: deal.ID, Title: mi.Title, AmountSats: mi.AmountSats, DeliveryDays: mi.DeliveryDays, ReviewDays: mi.ReviewDays, PayeeInvoice: payeeInvoices[i], WorkStartAt: nullTimeFromPtr(mi.WorkStartAt), WorkDueAt: nullTimeFromPtr(mi.WorkDueAt), Order: i + 1, Status: MilestonePending}
 		if i == 0 {
 			*m = *first
 			m.DealID = deal.ID
