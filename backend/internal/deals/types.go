@@ -99,6 +99,7 @@ type MilestoneInput struct {
 	Title        string     `json:"title"`
 	AmountSats   int64      `json:"amount_sats"`
 	DeliveryDays int        `json:"delivery_days"`
+	ReviewDays   int        `json:"review_days"`
 	PayeeInvoice string     `json:"payee_invoice,omitempty"`
 	WorkStartAt  *time.Time `json:"work_start_at,omitempty"`
 	WorkDueAt    *time.Time `json:"work_due_at,omitempty"`
@@ -230,6 +231,7 @@ type Milestone struct {
 	Status            MilestoneStatus `json:"status"`
 	CompletedAt       sql.NullTime    `json:"completed_at,omitempty"`
 	DeliveryDays      int             `json:"delivery_days"`
+	ReviewDays        int             `json:"review_days"`
 	WorkStartAt       sql.NullTime    `json:"work_start_at,omitempty"`
 	WorkDueAt         sql.NullTime    `json:"work_due_at,omitempty"`
 	FundedAt          sql.NullTime    `json:"funded_at,omitempty"`
