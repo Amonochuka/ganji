@@ -66,7 +66,11 @@ func (s *Service) UpdateMilestonePayeeInvoice(ctx context.Context, userID, dealI
 	if target == nil {
 		return nil, fmt.Errorf("%w: no open milestone is waiting for a payout invoice", ErrInvalidTransition)
 	}
-	if err := s.validatePayeeInvoiceAmount(ctx, bolt11, target.AmountSats); err != nil {
+	decoded, err := s.decodeAndValidatePayeeInvoice(ctx, bolt11, target.AmountSats)
+	if err != nil {
+		return nil, err
+	}
+	if err := validatePayeeInvoiceCoversReview(decoded, target); err != nil {
 		return nil, err
 	}
 

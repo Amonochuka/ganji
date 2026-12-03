@@ -59,3 +59,30 @@ func validatePayeeInvoiceExpiry(decoded *lnbits.DecodedPayment) error {
 	}
 	return nil
 }
+
+// validatePayeeInvoiceCoversReview guards against a payout invoice that dies
+// before the client's review window ends (work_due_at + review_days + one-day
+// allowance). Without this, a client approving after the old due-date-bound
+// expiry could no longer pay the freelancer.
+func validatePayeeInvoiceCoversReview(decoded *lnbits.DecodedPayment, m *Milestone) error {
+	required, ok := milestoneInvoiceExpiry(m)
+	if !ok || decoded == nil {
+		return nil
+	}
+	if decoded.Expiry <= 0 {
+		return nil // no expiry configured: valid indefinitely
+	}
+	issuedAt := decoded.Date
+	if issuedAt <= 0 {
+		issuedAt = decoded.Timestamp
+	}
+	if issuedAt <= 0 {
+		return fmt.Errorf("%w: payee invoice expiry cannot be verified", ErrInvalidInput)
+	}
+	expiresAt := time.Unix(issuedAt+decoded.Expiry, 0).UTC()
+	if expiresAt.Before(required) {
+		return fmt.Errorf("%w: payee invoice expires %s, before the milestone review window ends %s; generate an invoice valid through %s",
+			ErrInvalidInput, expiresAt.Format(time.RFC3339), required.Format(time.RFC3339), required.Format(time.RFC3339))
+	}
+	return nil
+}
