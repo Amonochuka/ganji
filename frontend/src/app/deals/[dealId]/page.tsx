@@ -770,7 +770,7 @@ export default function DealDetailPage() {
                       </dd>
                     </div>
                   )}
-                  {milestones.length > 0 && refundedMilestoneTotal > 0 && (
+                  {deal.status !== "exited" && milestones.length > 0 && refundedMilestoneTotal > 0 && (
                     <div>
                       <dt className="text-ink-500">Refunded to client</dt>
                       <dd className="font-mono text-lg font-medium text-ink-100 mono-tabular">

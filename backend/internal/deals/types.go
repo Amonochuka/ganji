@@ -135,6 +135,7 @@ type DealView struct {
 	ResolvedBy           string     `json:"resolved_by,omitempty"`
 	CreatedAt            time.Time  `json:"created_at"`
 	VerifiedAt           *time.Time `json:"verified_at"`
+	Timeline             []string   `json:"timeline,omitempty"`
 	// Milestones carries per-milestone escrow state, ordered by Order asc.
 	// Invoice/CheckingID/Status on the view mirror the active milestone (first
 	// non-terminal) for API consumers; use this list for exact per-milestone state.

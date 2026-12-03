@@ -39,6 +39,29 @@ export function getStatusLabel(status: string): string {
 }
 
 export function StatusTimeline({ deal }: { deal: DealView }) {
+  // Use the new Timeline array if it was supplied by the backend; otherwise fall
+  // back to the old milestone‑based logic so we don’t break existing deals.
+  if (deal.Timeline && deal.Timeline.length > 0) {
+    const labelMap: Record<string, string> = {
+      awaiting_payment: "Awaiting payment",
+      locked: "Funds held",
+      work_submitted: "Work submitted",
+      released: "Released",
+      exited: "Exited",
+      refunded: "Refunded",
+    };
+    return (
+      <ol className="space-y-2 text-sm">
+        {deal.Timeline.map((step) => (
+          <li key={step} className="text-ink-300">
+            {labelMap[step] ?? step}
+          </li>
+        ))}
+      </ol>
+    );
+  }
+
+  // Old fallback (keeps existing deals working)
   const milestones = deal.milestones ?? [];
   const hasReleasedMilestone =
     deal.status === "released" || milestones.some((m) => m.status === "released");

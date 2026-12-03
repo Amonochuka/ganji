@@ -19,7 +19,10 @@ CREATE TABLE milestones (
     completed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     delivery_days INT NOT NULL DEFAULT 7 CHECK (delivery_days > 0),
-    funded_at TIMESTAMPTZ
+    funded_at TIMESTAMPTZ,
+    review_days INT NOT NULL DEFAULT 7 CHECK (review_days >= 0 AND review_days <= 365),
+    work_start_at TIMESTAMPTZ,
+    work_due_at TIMESTAMPTZ
 );
 
 CREATE INDEX idx_milestones_deal ON milestones(deal_id);
