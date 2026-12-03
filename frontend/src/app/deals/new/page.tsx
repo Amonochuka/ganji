@@ -11,7 +11,7 @@ import { api, type CreateDealRequest } from "@/lib/api/api-client";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatCurrency } from "@/lib/utils/format";
 
-type MilestoneDraft = { title: string; amount_sats: string; payee_invoice?: string; work_start_date: string; work_due_date: string };
+type MilestoneDraft = { title: string; amount_sats: string; review_days: string; payee_invoice?: string; work_start_date: string; work_due_date: string };
 
 function dateInputOffset(days: number) {
   const date = new Date();
@@ -26,9 +26,13 @@ function scheduleDays(start: string, due: string) {
   return Math.floor((dueMs - startMs) / 86400000) + 1;
 }
 
-function invoiceExpirySeconds(date: string) {
-  const expiresAt = Date.parse(`${date}T23:59:59.000Z`);
-  if (!Number.isFinite(expiresAt)) return 0;
+// Invoice lifetime = work due date + client review window + one-day allowance,
+// so a payout invoice is still payable if the client approves on the final
+// review day. The due date alone is only the submission deadline.
+function invoiceExpirySeconds(date: string, reviewDays: number) {
+  const dueAt = Date.parse(`${date}T23:59:59.000Z`);
+  if (!Number.isFinite(dueAt)) return 0;
+  const expiresAt = dueAt + (reviewDays + 1) * 86400000;
   return Math.floor((expiresAt - Date.now()) / 1000);
 }
 
@@ -48,7 +52,7 @@ export default function CreateDealPage() {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [milestoneMode, setMilestoneMode] = useState(false);
-  const [milestones, setMilestones] = useState<MilestoneDraft[]>([{ title: "", amount_sats: "", work_start_date: dateInputOffset(0), work_due_date: dateInputOffset(7) }]);
+  const [milestones, setMilestones] = useState<MilestoneDraft[]>([{ title: "", amount_sats: "", review_days: "7", work_start_date: dateInputOffset(0), work_due_date: dateInputOffset(7) }]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -92,7 +96,7 @@ export default function CreateDealPage() {
     }));
   }
   function addMilestone() {
-    setMilestones((prev) => [...prev, { title: `Milestone ${prev.length + 1}`, amount_sats: "", work_start_date: dateInputOffset(0), work_due_date: dateInputOffset(7) }]);
+    setMilestones((prev) => [...prev, { title: `Milestone ${prev.length + 1}`, amount_sats: "", review_days: "7", work_start_date: dateInputOffset(0), work_due_date: dateInputOffset(7) }]);
   }
   function removeMilestone(i: number) {
     setMilestones((prev) => (prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== i)));
@@ -123,6 +127,7 @@ export default function CreateDealPage() {
     const target = {
       amount: /^\d+$/.test(milestones[0].amount_sats.trim()) ? parseInt(milestones[0].amount_sats, 10) : 0,
       dueDate: milestones[0].work_due_date,
+      reviewDays: /^\d+$/.test(milestones[0].review_days.trim()) ? parseInt(milestones[0].review_days, 10) : 0,
       memo: milestoneMode
         ? `${title.trim() || "Ganji payout"} — M1: ${milestones[0].title.trim() || "Milestone 1"}`
         : (title.trim() || "Ganji payout"),
@@ -132,8 +137,12 @@ export default function CreateDealPage() {
       setError("Enter a positive amount for M1 before generating an invoice");
       return;
     }
-    if (invoiceExpirySeconds(target.dueDate) <= 0) {
-      setError("The due date for M1 must be in the future before generating an invoice");
+    if (target.reviewDays < 1 || target.reviewDays > 365) {
+      setError("The review window for M1 must be between 1 and 365 days");
+      return;
+    }
+    if (invoiceExpirySeconds(target.dueDate, target.reviewDays) <= 0) {
+      setError("The due date for M1 plus its review window must be in the future before generating an invoice");
       return;
     }
 
@@ -145,7 +154,7 @@ export default function CreateDealPage() {
           wallet_key: walletKey.trim(),
           amount_sats: target.amount,
           memo: target.memo,
-          expiry_seconds: invoiceExpirySeconds(target.dueDate),
+          expiry_seconds: invoiceExpirySeconds(target.dueDate, target.reviewDays),
         },
         tokens!.access_token
       );
@@ -188,6 +197,7 @@ export default function CreateDealPage() {
         title: m.title.trim() || `Milestone ${idx + 1}`,
         amount_sats: /^\d+$/.test(m.amount_sats.trim()) ? parseInt(m.amount_sats, 10) : 0,
         delivery_days: days,
+        review_days: /^\d+$/.test(m.review_days.trim()) ? parseInt(m.review_days, 10) : 0,
         payee_invoice: idx === 0 ? (m.payee_invoice || payeeInvoice).trim() : (m.payee_invoice || "").trim(),
         work_start_at: `${m.work_start_date}T00:00:00.000Z`,
         work_due_at: `${m.work_due_date}T23:59:59.000Z`,
@@ -196,7 +206,8 @@ export default function CreateDealPage() {
     if (parsed.length === 0) return setError("Add at least one milestone");
     if (parsed.some((m) => !m.title || m.amount_sats <= 0)) return setError("Each milestone needs a title and positive sats amount");
     if (parsed.some((m) => m.delivery_days < 1 || m.delivery_days > 3650)) return setError("Each milestone needs a start date and a later due date within 3650 days");
-    if (draftMilestones.some((m) => invoiceExpirySeconds(m.work_due_date) <= 0)) return setError("Every milestone due date must be in the future");
+    if (parsed.some((m) => m.review_days < 1 || m.review_days > 365)) return setError("Each milestone needs a review window between 1 and 365 days");
+    if (parsed.some((m, idx) => invoiceExpirySeconds(draftMilestones[idx].work_due_date, m.review_days) <= 0)) return setError("Every milestone due date plus its review window must be in the future");
 
     const amount = parsed.reduce((sum, m) => sum + m.amount_sats, 0);
     const effectivePayeeInvoice = parsed[0].payee_invoice || payeeInvoice.trim();
@@ -281,17 +292,17 @@ export default function CreateDealPage() {
                       <div className={milestoneMode ? "md:col-span-2" : "md:col-span-4"}>
                         <Input label={milestoneMode && i > 0 ? `Milestone ${i + 1} sats` : "Amount (sats)"} type="number" value={m.amount_sats} onChange={(e) => updateMilestone(i, { amount_sats: e.target.value })} placeholder="250000" min="1" />
                       </div>
-                      <div className="md:col-span-2">
+                      <div className={milestoneMode ? "md:col-span-2" : "md:col-span-3"}>
                         <Input label="Work start date" type="date" value={m.work_start_date} onChange={(e) => updateMilestone(i, { work_start_date: e.target.value })} />
                       </div>
-                      <div className="md:col-span-2">
+                      <div className={milestoneMode ? "md:col-span-2" : "md:col-span-3"}>
                         <Input label="Work due date" type="date" value={m.work_due_date} onChange={(e) => updateMilestone(i, { work_due_date: e.target.value })} />
                       </div>
-                      <div className="md:col-span-1">
-                        <span className="block pb-2 text-xs text-ink-500">{scheduleDays(m.work_start_date, m.work_due_date) || "—"} days</span>
+                      <div className="md:col-span-2">
+                        <Input label={milestoneMode ? `M${i + 1} review (days)` : "Review (days)"} type="number" value={m.review_days} onChange={(e) => updateMilestone(i, { review_days: e.target.value })} placeholder="7" min="1" max="365" />
                       </div>
                       {milestoneMode && (
-                        <div className="md:col-span-2">
+                        <div className="md:col-span-1">
                           <Button type="button" variant="ghost" size="sm" onClick={() => removeMilestone(i)} disabled={milestones.length <= 1}>Remove</Button>
                         </div>
                       )}
@@ -299,9 +310,7 @@ export default function CreateDealPage() {
                     </div>
                   ))}
                   <p className="text-xs text-ink-500">
-                    {milestoneMode
-                      ? "Freelancer-set work dates define each milestone window. Escrow hold expiry and generated payout-invoice expiry follow the due date."
-                      : "Work dates define the escrow hold window. The hold invoice expires at the due date."}
+                    Work start/due dates define the submission window ({scheduleDays(milestones[0].work_start_date, milestones[0].work_due_date) || "—"} days). After the due date the client has the review window above to approve or reject. Escrow hold and payout invoices stay valid until due date + review window + 1 day allowance.
                   </p>
                   {milestoneMode && (
                     <Button type="button" variant="outline" size="sm" onClick={addMilestone}>Add milestone</Button>

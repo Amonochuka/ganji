@@ -70,6 +70,7 @@ export type CreateDealRequest = {
     title: string;
     amount_sats: number;
     delivery_days: number;
+    review_days: number;
     payee_invoice?: string;
     work_start_at?: string;
     work_due_at?: string;
@@ -161,9 +162,12 @@ export type MilestoneView = {
   payee_invoice?: string;
   completed_at: string | null;
   delivery_days: number;
+  review_days?: number;
   work_start_at?: string | null;
   work_due_at?: string | null;
   due_at?: string | null;
+  review_due_at?: string | null;
+  invoice_expires_at?: string | null;
   created_at: string;
   payout_invoice_set?: boolean;
   payout_reset_available?: boolean;

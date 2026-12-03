@@ -47,9 +47,16 @@ export function MilestoneRow({
         </span>
       </div>
       {ms.work_start_at || ms.work_due_at ? (
-        <p className="mt-2 text-xs text-ink-500">
-          Work window: {ms.work_start_at ? new Date(ms.work_start_at).toLocaleDateString() : "—"} – {ms.work_due_at ? new Date(ms.work_due_at).toLocaleDateString() : "—"}
-        </p>
+        <>
+          <p className="mt-2 text-xs text-ink-500">
+            Work window: {ms.work_start_at ? new Date(ms.work_start_at).toLocaleDateString() : "—"} – {ms.work_due_at ? new Date(ms.work_due_at).toLocaleDateString() : "—"}
+          </p>
+          {ms.review_due_at && (
+            <p className="mt-1 text-xs text-ink-500">
+              Review by {new Date(ms.review_due_at).toLocaleString()} ({ms.review_days} days after submission deadline)
+            </p>
+          )}
+        </>
       ) : (
         <p className="mt-2 text-xs text-ink-500">
           Delivery estimate: {ms.delivery_days} days from funding

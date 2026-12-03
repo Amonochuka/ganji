@@ -290,10 +290,12 @@ export default function DealDetailPage() {
     }
     let expirySeconds: number | undefined;
     if (openMilestone?.work_due_at) {
-      const expiresAt = Date.parse(openMilestone.work_due_at);
+      const expiresAt =
+        Date.parse(openMilestone.work_due_at) +
+        ((openMilestone.review_days ?? 0) + 1) * 86400000;
       expirySeconds = Math.floor((expiresAt - Date.now()) / 1000);
       if (!Number.isFinite(expirySeconds) || expirySeconds <= 0) {
-        setPayeeWalletError("This milestone's work due date has passed; set a future due date before generating an invoice");
+        setPayeeWalletError("This milestone's due date plus review window has passed; set a future due date before generating an invoice");
         return;
       }
     }
@@ -1411,16 +1413,26 @@ export default function DealDetailPage() {
                             </p>
                           )}
                           {ms.work_start_at || ms.work_due_at ? (
-                            <p className="mt-1 text-xs text-ink-500">
-                              Work window:{" "}
-                              {ms.work_start_at
-                                ? new Date(ms.work_start_at).toLocaleDateString()
-                                : "—"}{" "}
-                              –{" "}
-                              {ms.work_due_at
-                                ? new Date(ms.work_due_at).toLocaleDateString()
-                                : "—"}
-                            </p>
+                            <>
+                              <p className="mt-1 text-xs text-ink-500">
+                                Work window:{" "}
+                                {ms.work_start_at
+                                  ? new Date(ms.work_start_at).toLocaleDateString()
+                                  : "—"}{" "}
+                                –{" "}
+                                {ms.work_due_at
+                                  ? new Date(ms.work_due_at).toLocaleDateString()
+                                  : "—"}
+                              </p>
+                              {ms.review_due_at && (
+                                <p className="mt-1 text-xs text-ink-500">
+                                  Review by{" "}
+                                  {new Date(ms.review_due_at).toLocaleString()}{" "}
+                                  ({ms.review_days} days after submission
+                                  deadline)
+                                </p>
+                              )}
+                            </>
                           ) : (
                             <p className="mt-1 text-xs text-ink-500">
                               Delivery estimate: {ms.delivery_days} days from
