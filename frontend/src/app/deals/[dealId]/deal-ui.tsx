@@ -39,37 +39,28 @@ export function getStatusLabel(status: string): string {
 }
 
 export function StatusTimeline({ deal }: { deal: DealView }) {
-  // Use the new Timeline array if it was supplied by the backend; otherwise fall
-  // back to the old milestone‑based logic so we don’t break existing deals.
-  if (deal.Timeline && deal.Timeline.length > 0) {
-    const labelMap: Record<string, string> = {
-      awaiting_payment: "Awaiting payment",
-      locked: "Funds held",
-      work_submitted: "Work submitted",
-      released: "Released",
-      exited: "Exited",
-      refunded: "Refunded",
-    };
-    return (
-      <ol className="space-y-2 text-sm">
-        {deal.Timeline.map((step) => (
-          <li key={step} className="text-ink-300">
-            {labelMap[step] ?? step}
-          </li>
-        ))}
-      </ol>
-    );
-  }
-
-  // Old fallback (keeps existing deals working)
   const milestones = deal.milestones ?? [];
-  const hasReleasedMilestone =
-    deal.status === "released" || milestones.some((m) => m.status === "released");
-  const hasRefundedMilestone =
-    deal.status === "refunded" || milestones.some((m) => m.status === "refunded");
-  const hasDisputedMilestone = milestones.some((m) =>
-    ["disputed", "rejected"].includes(m.status),
+  const latest = milestones.reduce<(typeof milestones)[number] | null>(
+    (current, milestone) =>
+      !current || milestone.order >= current.order ? milestone : current,
+    null,
   );
+  const latestStatus = latest
+    ? latest.status === "released"
+      ? "released"
+      : latest.status === "refunded"
+        ? "refunded"
+        : latest.status === "exited"
+          ? "exited"
+          : ["disputed", "rejected"].includes(latest.status)
+            ? "disputed"
+            : ["work_submitted", "completed"].includes(latest.status)
+              ? "work_submitted"
+              : ["funded", "in_progress"].includes(latest.status)
+                ? "locked"
+                : "awaiting_payment"
+    : deal.status;
+  const terminal = latestStatus;
   const steps = [
     "awaiting_payment",
     "locked",
@@ -77,11 +68,6 @@ export function StatusTimeline({ deal }: { deal: DealView }) {
     "released",
     "refunded",
   ];
-  const terminal = hasRefundedMilestone
-    ? "refunded"
-    : deal.status === "released"
-      ? "released"
-      : deal.status;
   return (
     <ol className="space-y-2 text-sm">
       {steps.map((s) => (
@@ -90,17 +76,21 @@ export function StatusTimeline({ deal }: { deal: DealView }) {
           className={
             terminal === s
               ? "text-gold-400 font-medium"
-              : (s === "released" && hasReleasedMilestone) ||
-                  (s === "refunded" && hasRefundedMilestone) ||
-                  ["awaiting_payment", "locked", "work_submitted"].includes(s)
+              : ["awaiting_payment", "locked", "work_submitted"].includes(s)
                 ? "text-ink-300"
-                : "text-ink-400"
+                : milestones.some((milestone) => {
+                    if (s === "released") return milestone.status === "released";
+                    if (s === "refunded") return milestone.status === "refunded";
+                    return false;
+                  })
+                  ? "text-ink-300"
+                  : "text-ink-400"
           }
         >
           {getStatusLabel(s)}
         </li>
       ))}
-      {(deal.status === "disputed" || hasDisputedMilestone) && (
+      {terminal === "disputed" && (
         <li className="text-red-400 font-medium">Under independent review</li>
       )}
     </ol>
