@@ -13,6 +13,63 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func TestDealStatusFromLastMilestoneUsesLatestOrder(t *testing.T) {
+	tests := []struct {
+		name       string
+		milestones []Milestone
+		want       string
+	}{
+		{
+			name: "release refund release",
+			milestones: []Milestone{
+				{Order: 1, Status: MilestoneReleased},
+				{Order: 2, Status: MilestoneRefunded},
+				{Order: 3, Status: MilestoneReleased},
+			},
+			want: "released",
+		},
+		{
+			name: "latest funded milestone",
+			milestones: []Milestone{
+				{Order: 1, Status: MilestoneReleased},
+				{Order: 2, Status: MilestoneRefunded},
+				{Order: 3, Status: MilestoneFunded},
+			},
+			want: "locked",
+		},
+		{
+			name: "latest submitted milestone",
+			milestones: []Milestone{
+				{Order: 1, Status: MilestoneReleased},
+				{Order: 2, Status: MilestoneRefunded},
+				{Order: 3, Status: MilestoneWorkSubmitted},
+			},
+			want: "work_submitted",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := dealStatusFromLastMilestone(tt.milestones); got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSelectAssistMilestoneUsesLatestHeldMilestone(t *testing.T) {
+	milestones := []Milestone{
+		{ID: "m1", Order: 1, Status: MilestoneReleased, PreimageHash: "h1", CheckingID: "c1"},
+		{ID: "m2", Order: 2, Status: MilestoneRefunded, PreimageHash: "h2", CheckingID: "c2"},
+		{ID: "m3", Order: 3, Status: MilestoneFunded, PreimageHash: "h3", CheckingID: "c3"},
+	}
+
+	selected := selectAssistMilestone(milestones, false)
+	if selected == nil || selected.ID != "m3" {
+		t.Fatalf("expected latest active held milestone m3, got %#v", selected)
+	}
+}
+
 // newTestDealRouter mounts the authenticated deal routes behind a stub auth
 // context, mirroring what middleware.AuthRequired sets for a real request.
 func newTestDealRouter(t *testing.T, service *Service, userID, email string) *gin.Engine {

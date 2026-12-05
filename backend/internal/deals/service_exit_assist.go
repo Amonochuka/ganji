@@ -66,21 +66,24 @@ func (s *Service) RequestAssist(ctx context.Context, dealID, freelancerID, reaso
 }
 
 func selectAssistMilestone(milestones []Milestone, includeAwaiting bool) *Milestone {
+	var selected *Milestone
 	for i := range milestones {
 		m := &milestones[i]
 		if m.PreimageHash == "" && m.CheckingID == "" {
 			continue
 		}
+		eligible := false
 		switch m.Status {
 		case MilestoneFunded, MilestoneInProgress, MilestoneWorkSubmitted, MilestoneCompleted, MilestoneDisputed, MilestoneRejected:
-			return m
+			eligible = true
 		case MilestoneAwaitingPayment:
-			if includeAwaiting {
-				return m
-			}
+			eligible = includeAwaiting
+		}
+		if eligible && (selected == nil || m.Order > selected.Order) {
+			selected = m
 		}
 	}
-	return nil
+	return selected
 }
 
 // ResolveAssist resolves an operator assistance request.

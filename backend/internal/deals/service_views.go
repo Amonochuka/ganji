@@ -24,35 +24,38 @@ func ActiveMilestone(ms []Milestone) *Milestone {
 
 // dealStatusFromLastMilestone returns the *deal* status that should be shown
 // in the public timeline.  The rule is simple:
-//   * If the very last milestone is Released      → deal is Released
-//   * If the very last milestone is Exited (or Rejected) → deal is Exited
-//   * If the very last milestone is Refunded      → deal is Refunded
-//   * Otherwise (mixed / pending) → keep the most advanced state we have seen.
+//   - If the very last milestone is Released      → deal is Released
+//   - If the very last milestone is Exited (or Rejected) → deal is Exited
+//   - If the very last milestone is Refunded      → deal is Refunded
+//   - Otherwise (mixed / pending) → keep the most advanced state we have seen.
 func dealStatusFromLastMilestone(ms []Milestone) string {
 	if len(ms) == 0 {
 		return "awaiting_payment"
 	}
 
-	last := ms[len(ms)-1]
+	last := ms[0]
+	for i := 1; i < len(ms); i++ {
+		if ms[i].Order >= last.Order {
+			last = ms[i]
+		}
+	}
+
 	switch last.Status {
 	case MilestoneReleased:
 		return "released"
-	case MilestoneExited, MilestoneRejected:
-		return "exited"
 	case MilestoneRefunded:
 		return "refunded"
+	case MilestoneExited:
+		return "exited"
+	case MilestoneDisputed, MilestoneRejected:
+		return "disputed"
+	case MilestoneWorkSubmitted, MilestoneCompleted:
+		return "work_submitted"
+	case MilestoneFunded, MilestoneInProgress:
+		return "locked"
+	case MilestoneAwaitingPayment:
+		return "awaiting_payment"
 	default:
-		// fallback – walk backwards to find the most advanced status
-		for i := len(ms) - 1; i >= 0; i-- {
-			switch ms[i].Status {
-			case MilestoneReleased:
-				return "released"
-			case MilestoneExited, MilestoneRejected:
-				return "exited"
-			case MilestoneRefunded:
-				return "refunded"
-			}
-		}
 		return "awaiting_payment"
 	}
 }
