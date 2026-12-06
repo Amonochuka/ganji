@@ -162,16 +162,16 @@ const releasedArtifactSelector = `
 func (r *Repository) ListUnanchoredReleasedArtifacts(ctx context.Context, freelancerID string) ([]AnchorCandidate, error) {
 	query := releasedArtifactSelector + ";"
 	rows, err := r.q.QueryContext(ctx, query, freelancerID)
-	return r.scanCandidates(ctx, rows, err)
+	return r.scanCandidates(rows, err)
 }
 
 func (r *Repository) ListUnanchoredDealArtifacts(ctx context.Context, dealID, freelancerID string) ([]AnchorCandidate, error) {
 	query := releasedArtifactSelector + " AND d.id = $2;"
 	rows, err := r.q.QueryContext(ctx, query, freelancerID, dealID)
-	return r.scanCandidates(ctx, rows, err)
+	return r.scanCandidates(rows, err)
 }
 
-func (r *Repository) scanCandidates(ctx context.Context, rows *sql.Rows, err error) ([]AnchorCandidate, error) {
+func (r *Repository) scanCandidates(rows *sql.Rows, err error) ([]AnchorCandidate, error) {
 	if err != nil {
 		return nil, fmt.Errorf("repository: list unanchored artifacts: %w", err)
 	}
