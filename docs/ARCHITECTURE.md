@@ -89,3 +89,125 @@ Milestone mode is the only escrow path inside the same `deals` module:
 - Single `DBTX` for transactional operations
 - LNbits `paid=true` is not proof of held funds: `locked`/`funded` require the LND accepted-hold checker on `polar-n3-Es`
 - Linked-wallet URLs are `http`/`https` host only (no userinfo/query/fragment); private/loopback hosts are blocked except for exact dev-only origins in `DEV_ALLOWED_WALLET_URLS`, which production refuses to load; wallet keys are transient and never stored or logged
+
+## WebSocket Implementation Plan
+
+WebSockets are a notification transport, not a second state machine. REST remains
+authoritative: every WebSocket event tells a connected client to refresh the deal
+through an existing HTTP endpoint. A missed event must never change money state or
+leave the UI inconsistent, because polling, refresh actions, and page reloads remain
+the fallback.
+
+### Phase 0 — Contract
+
+Add the following event shape to the API reference before implementation:
+
+```json
+{
+  "type": "deal.changed",
+  "deal_id": "uuid",
+  "revision": 123,
+  "milestone_id": "uuid",
+  "occurred_at": "2026-12-06T18:00:00Z"
+}
+```
+
+The WebSocket payload carries identifiers and an event type only. It must not carry
+escrow preimages, LNbits secrets, payout hashes, payee invoices, or client contact
+information. Clients fetch current state with authenticated REST endpoints.
+
+Allowed initial event types:
+
+- `deal.changed`: deal status or public milestone state changed
+- `milestone.changed`: a milestone status or hold state changed
+- `assist.requested`: a freelancer requested operator assistance
+- `assist.resolved`: an operator resolved assistance
+
+### Phase 1 — Hub and Connection Lifecycle
+
+Implement `backend/internal/websocket/hub.go` with:
+
+- A per-deal set of active connections
+- `Add`, `Remove`, and `Publish(dealID, event)` operations
+- Non-blocking fan-out so a slow or disconnected client cannot block escrow code
+- A bounded event queue per connection
+- Duplicate connection cleanup and server-side ping/pong or read deadlines
+- Graceful shutdown support in `cmd/api/main.go`
+
+Add `gorilla/websocket` or an approved maintained WebSocket library to `go.mod`.
+Do not hand-roll WebSocket frame parsing.
+
+### Phase 2 — Authentication and Authorization
+
+Mount `/ws/deals/:dealID` under the existing authenticated router. The browser
+must send the access token for upgrade. The handler must then verify:
+
+1. The deal exists.
+2. The authenticated user is the freelancer, the matching client email, or an
+   operator.
+3. Public share-link viewers are not admitted unless a later, intentionally
+   public subscription contract is designed and reviewed.
+4. Authorization is rechecked before the connection is added to the deal room.
+
+A failed upgrade returns a normal HTTP status. WebSocket clients must never infer
+ownership from a URL alone. Shared rooms must be isolated by `dealID`; a connection
+must never receive another deal's event.
+
+### Phase 3 — Service Integration
+
+Wire `DealNotifier` to a WebSocket implementation using `WithNotifier` in
+`cmd/api/router.go`. The existing notification methods are the publication points:
+
+- `PaymentLocked`
+- `DealDisputed`
+- `DealReleased`
+- `DealRefunded`
+- `DealExited`
+- `MilestoneMoved`
+- `AssistRequested`
+
+Publishing remains best-effort. Notification failures must never rollback or
+replace a successful deal transition. The WebSocket implementation must not call
+LNbits, mutate milestone state, or decide whether funds are released/refunded.
+
+### Phase 4 — Frontend Integration
+
+Add a small hook for the current deal page:
+
+- Resolve `NEXT_PUBLIC_WS_URL` only from environment configuration
+- Open only while the authenticated deal page is mounted
+- Re-fetch the deal and milestone list on `deal.changed` / `milestone.changed`
+- Re-fetch operator assistance state on `assist.*` events
+- Reconnect with bounded backoff
+- Close and replace stale connections after logout or session changes
+- Keep existing refresh buttons and status-poll paths as fallback behavior
+
+The frontend must compare the fetched state rather than rendering event payload
+fields directly. If a connection fails or is unavailable, the existing REST UI
+remains usable.
+
+### Phase 5 — Tests and Rollout
+
+Required tests:
+
+- Hub isolation: a deal room receives only its own events
+- Unauthorized/non-owner upgrade rejection
+- Operator upgrade success
+- Add/remove/client disconnect cleanup
+- Slow-client queue behavior
+- Publication after each durable state transition
+- Notification failure does not alter service or repository outcome
+- Frontend reconnect and fallback refresh behavior
+- Real browser test for funding, submit, approve, refund, and dispute updates
+
+Rollout order:
+
+1. Implement the hub and unit tests.
+2. Implement the authenticated handler and route.
+3. Wire the existing `DealNotifier` notifications.
+4. Integrate the deal detail page as the first consumer.
+5. Integrate dashboard/operator views only after deal detail behavior is stable.
+6. Add public share-link updates only with a separate authorization review.
+
+No production rollout is complete until REST remains fully functional with
+WebSockets disabled.
