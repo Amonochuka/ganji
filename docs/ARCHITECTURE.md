@@ -48,7 +48,7 @@ backend/
     storage/          artifact blob backend (Storage iface + Local disk impl,
                       traversal-safe keys, S3-ready)
     webhook/          LNbits payment webhook + HMAC signature verification
-    websocket/        STUB (real-time updates planned)
+    websocket/        in-memory per-deal event hub (WebSocket transport/auth pending)
   migrations/         numbered SQL schema (golang-migrate, run at boot; 000001–000008 incl. `000008` milestones)
   pkg/                hash/ (sha256 anchor helper), sanitize/ — mostly empty
 frontend/             Next.js app (out of scope here)
@@ -74,6 +74,7 @@ frontend/             Next.js app (out of scope here)
 | LND accepted-hold checker | `backend/internal/lnd/client.go` (`IsAcceptedHold`) |
 | Accepted-hold checker wiring | `backend/internal/deals/service.go` (`AcceptedHoldChecker`, `WithAcceptedHoldChecker`), `backend/internal/webhook/service.go`, `backend/cmd/api/router.go` (`LND_REST_*` from `.env.example`) |
 | Webhook endpoint + HMAC | `backend/internal/webhook/` |
+| WebSocket event hub | `backend/internal/websocket/hub.go` |
 | Deal service tests | `backend/internal/deals/service_test.go` |
 | Milestone types/transitions | `backend/internal/deals/types.go` (`Milestone`, `ValidMilestoneTransitions`) |
 | Milestones migration (000008) | `backend/migrations/000008_create_milestones_table.up.sql` |
@@ -123,23 +124,28 @@ Allowed initial event types:
 - `assist.requested`: a freelancer requested operator assistance
 - `assist.resolved`: an operator resolved assistance
 
-### Phase 1 — Hub and Connection Lifecycle
+### Phase 1 — Hub and Connection Lifecycle (Implemented)
 
-Implement `backend/internal/websocket/hub.go` with:
+Implemented in `backend/internal/websocket/hub.go`:
 
-- A per-deal set of active connections
-- `Add`, `Remove`, and `Publish(dealID, event)` operations
-- Non-blocking fan-out so a slow or disconnected client cannot block escrow code
-- A bounded event queue per connection
-- Duplicate connection cleanup and server-side ping/pong or read deadlines
-- Graceful shutdown support in `cmd/api/main.go`
+- A per-deal set of in-memory subscriptions
+- `Add`, `Remove`, `Publish(dealID, event)`, and `Close` operations
+- Non-blocking fan-out with a bounded queue (default capacity 16)
+- Automatic removal and channel closure for a subscriber whose queue is full
+- Idempotent removal and hub shutdown; adding after shutdown returns `ErrHubClosed`
+- Metadata-only events; REST remains authoritative for current deal state
 
-Add `gorilla/websocket` or an approved maintained WebSocket library to `go.mod`.
-Do not hand-roll WebSocket frame parsing.
+The hub is transport-neutral and process-local. It does not own network
+connections, authenticate users, publish from deal services, or provide
+cross-replica delivery. No protocol library is needed until the HTTP upgrade
+handler is implemented. Phase 1 tests cover room isolation, invalid room IDs,
+removal, slow-subscriber eviction, close behavior, and concurrent lifecycle
+operations (`backend/internal/websocket/hub_test.go`).
 
 ### Phase 2 — Authentication and Authorization
 
-Mount `/ws/deals/:dealID` under the existing authenticated router. The browser
+Add an approved maintained WebSocket protocol library; do not hand-roll frame
+parsing. Mount `/ws/deals/:dealID` under the existing authenticated router. The browser
 must send the access token for upgrade. The handler must then verify:
 
 1. The deal exists.
