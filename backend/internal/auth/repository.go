@@ -164,6 +164,13 @@ func (r *Repository) PromoteOperators(ctx context.Context, emails []string) erro
 	return nil
 }
 
+func (r *Repository) InvalidatePasswordResetTokens(ctx context.Context, userID string) error {
+	if _, err := r.db.ExecContext(ctx, `UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL;`, userID); err != nil {
+		return fmt.Errorf("repository: invalidate password reset tokens: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) StorePasswordResetToken(ctx context.Context, token *StoredPasswordResetToken) error {
 	query := `INSERT INTO password_reset_tokens(user_id, token_hash, expires_at)
 			VALUES($1, $2, $3) RETURNING id, created_at;`

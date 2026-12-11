@@ -35,6 +35,19 @@ type refreshTokenRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
+type forgotPasswordRequest struct {
+	Email string `json:"email" binding:"required"`
+}
+
+type resetPasswordRequest struct {
+	Token    string `json:"token" binding:"required"`
+	Password string `json:"password" binding:"required"`
+}
+
+type changePasswordRequest struct {
+	NewPassword string `json:"new_password" binding:"required"`
+}
+
 func safeAuthMessage(err error) string {
 	switch {
 	case errors.Is(err, ErrInvalidEmail):
@@ -163,6 +176,73 @@ func (h *Handler) Login(c *gin.Context) {
 	c.JSON(http.StatusOK, authResponseJSON(authResponse))
 }
 
+func (h *Handler) ForgotPassword(c *gin.Context) {
+	var req forgotPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+
+	if err := h.service.ForgotPassword(c.Request.Context(), req.Email); err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidEmail), errors.Is(err, ErrInvalidInput):
+			c.JSON(http.StatusBadRequest, gin.H{"error": safeAuthMessage(err)})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		}
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "If an account exists for that email, a password reset link has been sent."})
+}
+
+func (h *Handler) ResetPassword(c *gin.Context) {
+	var req resetPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+
+	if err := h.service.ResetPassword(c.Request.Context(), req.Token, req.Password); err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidToken):
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid or expired reset token"})
+		case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrPasswordTooShort):
+			c.JSON(http.StatusBadRequest, gin.H{"error": safeAuthMessage(err)})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		}
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Password reset successfully."})
+}
+
+func (h *Handler) ChangePassword(c *gin.Context) {
+	var req changePasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+
+	userID := c.GetString("userID")
+	if userID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
+		return
+	}
+	if err := h.service.ChangePassword(c.Request.Context(), userID, req.NewPassword); err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrPasswordTooShort):
+			c.JSON(http.StatusBadRequest, gin.H{"error": safeAuthMessage(err)})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		}
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Password changed successfully."})
+}
+
 func (h *Handler) Logout(c *gin.Context) {
 	refreshToken := requestRefreshToken(c)
 	accessToken := requestAccessToken(c)
@@ -229,6 +309,8 @@ func (h *Handler) GetMe(c *gin.Context) {
 func RegisterRoutes(router gin.IRouter, h *Handler) {
 	router.POST("/signup", h.Signup)
 	router.POST("/login", h.Login)
+	router.POST("/forgot-password", h.ForgotPassword)
+	router.POST("/reset-password", h.ResetPassword)
 	router.POST("/logout", h.Logout)
 	router.POST("/refresh-token", h.RefreshToken)
 }
@@ -238,4 +320,5 @@ func RegisterRoutes(router gin.IRouter, h *Handler) {
 func RegisterProtectedRoutes(router gin.IRouter, h *Handler) {
 	group := router.Group("/auth")
 	group.GET("/me", h.GetMe)
+	group.PATCH("/me", h.ChangePassword)
 }

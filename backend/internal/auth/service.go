@@ -17,29 +17,35 @@ import (
 	"github.com/Amonochuka/ganji-backend/internal/validate"
 )
 
-type Service struct {
-	repo   *Repository
-	tokens *TokenManager
+const passwordResetTTL = 30 * time.Minute
+
+type PasswordResetMailer interface {
+	SendPasswordReset(ctx context.Context, recipientEmail, recipientName, resetToken string) error
 }
 
-func NewService(repo *Repository, tokens *TokenManager) *Service {
-	return &Service{
+type Service struct {
+	repo                *Repository
+	tokens              *TokenManager
+	passwordResetMailer PasswordResetMailer
+}
+
+func NewService(repo *Repository, tokens *TokenManager, mailers ...PasswordResetMailer) *Service {
+	service := &Service{
 		repo:   repo,
 		tokens: tokens,
 	}
+	if len(mailers) > 0 {
+		service.passwordResetMailer = mailers[0]
+	}
+	return service
 }
 
-func (s *Service) Register(ctx context.Context, email, password, displayName string) (*AuthResponse, error) {
-	email = validate.NormalizeEmail(email)
-
-	if !validate.IsValidEmail(email) {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, ErrInvalidEmail)
-	}
+func validatePassword(password string) error {
 	if len(password) < 8 {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, ErrPasswordTooShort)
+		return fmt.Errorf("%w: %w", ErrInvalidInput, ErrPasswordTooShort)
 	}
 	if len(password) > 1024 {
-		return nil, fmt.Errorf("%w: password is too long", ErrInvalidInput)
+		return fmt.Errorf("%w: password is too long", ErrInvalidInput)
 	}
 	hasLetter, hasDigit := false, false
 	for _, r := range password {
@@ -51,7 +57,19 @@ func (s *Service) Register(ctx context.Context, email, password, displayName str
 		}
 	}
 	if !hasLetter || !hasDigit {
-		return nil, fmt.Errorf("%w: password must contain a letter and a digit", ErrInvalidInput)
+		return fmt.Errorf("%w: password must contain a letter and a digit", ErrInvalidInput)
+	}
+	return nil
+}
+
+func (s *Service) Register(ctx context.Context, email, password, displayName string) (*AuthResponse, error) {
+	email = validate.NormalizeEmail(email)
+
+	if !validate.IsValidEmail(email) {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, ErrInvalidEmail)
+	}
+	if err := validatePassword(password); err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(displayName) == "" {
 		return nil, fmt.Errorf("%w: display name is required", ErrInvalidInput)
@@ -84,6 +102,75 @@ func (s *Service) Register(ctx context.Context, email, password, displayName str
 	}
 
 	return s.issueTokens(ctx, user)
+}
+
+func (s *Service) ForgotPassword(ctx context.Context, email string) error {
+	email = validate.NormalizeEmail(email)
+	if !validate.IsValidEmail(email) {
+		return fmt.Errorf("%w: %w", ErrInvalidInput, ErrInvalidEmail)
+	}
+
+	user, err := s.repo.FindByEmail(ctx, email)
+	if err != nil {
+		return fmt.Errorf("looking up user for password reset: %w", err)
+	}
+	if user == nil {
+		return nil
+	}
+	if err := s.repo.InvalidatePasswordResetTokens(ctx, user.ID); err != nil {
+		return fmt.Errorf("invalidating existing password reset tokens: %w", err)
+	}
+
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Errorf("generating password reset token: %w", err)
+	}
+	resetToken := hex.EncodeToString(buf)
+	storedToken := &StoredPasswordResetToken{
+		UserID:    user.ID,
+		TokenHash: hashPasswordResetToken(resetToken),
+		ExpiresAt: time.Now().Add(passwordResetTTL),
+	}
+	if err := s.repo.StorePasswordResetToken(ctx, storedToken); err != nil {
+		return fmt.Errorf("storing password reset token: %w", err)
+	}
+
+	if s.passwordResetMailer != nil {
+		if err := s.passwordResetMailer.SendPasswordReset(ctx, user.Email, user.DisplayName, resetToken); err != nil {
+			return fmt.Errorf("sending password reset email: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) ResetPassword(ctx context.Context, resetToken, password string) error {
+	resetToken = strings.TrimSpace(resetToken)
+	if resetToken == "" {
+		return fmt.Errorf("%w: reset token is required", ErrInvalidInput)
+	}
+	if err := validatePassword(password); err != nil {
+		return err
+	}
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("hashing password: %w", err)
+	}
+	if err := s.repo.ResetPassword(ctx, hashPasswordResetToken(resetToken), string(passwordHash)); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) ChangePassword(ctx context.Context, userID, password string) error {
+	if err := validatePassword(password); err != nil {
+		return err
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("hashing password: %w", err)
+	}
+	return s.repo.UpdatePasswordByUserID(ctx, userID, string(passwordHash))
 }
 
 func (s *Service) Authenticate(ctx context.Context, email, password string) (*AuthResponse, error) {
@@ -173,6 +260,11 @@ func slugify(name string) string {
 }
 
 func hashRefreshToken(token string) string {
+	hash := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(hash[:])
+}
+
+func hashPasswordResetToken(token string) string {
 	hash := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(hash[:])
 }
