@@ -164,6 +164,84 @@ func (r *Repository) PromoteOperators(ctx context.Context, emails []string) erro
 	return nil
 }
 
+func (r *Repository) StorePasswordResetToken(ctx context.Context, token *StoredPasswordResetToken) error {
+	query := `INSERT INTO password_reset_tokens(user_id, token_hash, expires_at)
+			VALUES($1, $2, $3) RETURNING id, created_at;`
+	row := r.q.QueryRowContext(ctx, query, token.UserID, token.TokenHash, token.ExpiresAt)
+	if err := row.Scan(&token.ID, &token.CreatedAt); err != nil {
+		return fmt.Errorf("repository: store password reset token: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) ResetPassword(ctx context.Context, tokenHash, passwordHash string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("repository: begin password reset: %w", err)
+	}
+	defer tx.Rollback()
+
+	var userID string
+	if err := tx.QueryRowContext(ctx, `
+		SELECT user_id
+		FROM password_reset_tokens
+		WHERE token_hash = $1
+		  AND used_at IS NULL
+		  AND expires_at > NOW()
+		FOR UPDATE;
+	`, tokenHash).Scan(&userID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInvalidToken
+		}
+		return fmt.Errorf("repository: find password reset token: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2;`, passwordHash, userID); err != nil {
+		return fmt.Errorf("repository: update password: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE password_reset_tokens
+		SET used_at = NOW()
+		WHERE token_hash = $1 AND used_at IS NULL;
+	`, tokenHash); err != nil {
+		return fmt.Errorf("repository: consume password reset token: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1;`, userID); err != nil {
+		return fmt.Errorf("repository: revoke refresh tokens after password reset: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("repository: commit password reset: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) UpdatePasswordByUserID(ctx context.Context, userID, passwordHash string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("repository: begin password update: %w", err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2;`, passwordHash, userID)
+	if err != nil {
+		return fmt.Errorf("repository: update password: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("repository: update password rows: %w", err)
+	}
+	if rows == 0 {
+		return ErrInvalidToken
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1;`, userID); err != nil {
+		return fmt.Errorf("repository: revoke refresh tokens after password update: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("repository: commit password update: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) StoreRefreshToken(ctx context.Context, token *StoredRefreshToken) error {
 	query := `INSERT INTO refresh_tokens(user_id, token_hash, expires_at)
 			VALUES($1, $2, $3) RETURNING id, created_at;`

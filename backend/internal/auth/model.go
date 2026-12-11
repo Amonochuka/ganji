@@ -28,6 +28,15 @@ type StoredRefreshToken struct {
 	CreatedAt time.Time
 }
 
+type StoredPasswordResetToken struct {
+	ID        string
+	UserID    string
+	TokenHash string
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+	CreatedAt time.Time
+}
+
 type AccessTokenRevoker interface {
 	RevokeAccessToken(ctx context.Context, jti, userID string, expiresAt time.Time) error
 	IsAccessTokenRevoked(ctx context.Context, jti string) (bool, error)
