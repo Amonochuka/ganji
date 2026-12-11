@@ -1,6 +1,8 @@
 package auth
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestAccessTokenCarriesJTI(t *testing.T) {
 	tokens := NewTokenManager("access-secret", "refresh-secret")
@@ -62,6 +64,38 @@ func TestAccessTokenCarriesOperatorFlag(t *testing.T) {
 // Refresh tokens must be unique even when minted in the same second: the DB
 // enforces UNIQUE on the token hash, so identical tokens turn a concurrent
 // login into a 500.
+func TestValidatePasswordResetPasswordPolicy(t *testing.T) {
+	valid := []string{"password1", "Ganji2026"}
+	invalid := []string{"", "short1", "password", "12345678"}
+
+	for _, password := range valid {
+		if err := validatePassword(password); err != nil {
+			t.Errorf("validatePassword(%q) returned %v", password, err)
+		}
+	}
+	for _, password := range invalid {
+		if err := validatePassword(password); err == nil {
+			t.Errorf("validatePassword(%q) unexpectedly passed", password)
+		}
+	}
+}
+
+func TestPasswordResetTokenHashIsStableAndDistinct(t *testing.T) {
+	first := hashPasswordResetToken("secret-reset-token")
+	second := hashPasswordResetToken("secret-reset-token")
+	other := hashPasswordResetToken("other-reset-token")
+
+	if first != second {
+		t.Fatal("same reset token must hash consistently")
+	}
+	if first == other {
+		t.Fatal("different reset tokens must hash differently")
+	}
+	if len(first) != 64 {
+		t.Fatalf("expected SHA-256 hex hash length 64, got %d", len(first))
+	}
+}
+
 func TestRefreshTokensAreUniqueWithinSameSecond(t *testing.T) {
 	tokens := NewTokenManager("access-secret", "refresh-secret")
 

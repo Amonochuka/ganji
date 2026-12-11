@@ -36,6 +36,9 @@
 | `PATCH /deals/:id/payee-invoice` | ✓ | ✗ | ✗ |
 | `POST /deals/:id/share-link` | ✓ | ✗ | ✗ |
 | `GET /auth/me` | ✓ (self) | ✓ (self) | ✓ (self) |
+| `PATCH /auth/me` | ✓ (password change) | ✓ (password change) | ✓ (password change) |
+| `POST /auth/forgot-password` | public | public | public |
+| `POST /auth/reset-password` | public | public | public |
 | `GET /public/deals/:shareToken` | public (share token) | public (share token) | public (share token) |
 | `GET /public/deals/:shareToken/milestones` | public (share token) | public (share token) | public (share token) |
 | `POST /public/deals/:shareToken/fund` | public (share token) | public (share token) | public (share token) |
@@ -67,6 +70,7 @@
 - Client authorization: `strings.EqualFold(deal.ClientEmail, email_from_token)` — case-insensitive
 - Freelancer authorization: `deal.FreelancerID == userID_from_token`
 - Public share link: no auth, `share_token` only
+- Password recovery: forgot-password requests return the same generic response for existing and unknown accounts; raw reset tokens are emailed and only SHA-256 token hashes are stored; reset tokens expire after 30 minutes and are single-use; password reset/change operations revoke refresh tokens
 - Linked-wallet endpoints (`POST /public/deals/:shareToken/fund`,
   `POST /deals/wallet/invoice`): `wallet_url` must be `http`/`https` host only
   (no userinfo/query/fragment, no allowlist); `wallet_key` is transient and is

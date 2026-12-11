@@ -38,6 +38,21 @@ func TestSendRejectsHeaderInjectionBeforeDialing(t *testing.T) {
 	}
 }
 
+func TestPasswordResetEmailContainsResetURLAndExpiry(t *testing.T) {
+	resetURL := "https://ganji.example/reset-password?token=test-token"
+	htmlBody := passwordResetHTML("Ada", resetURL)
+	textBody := passwordResetText("Ada", resetURL)
+
+	for _, body := range []string{htmlBody, textBody} {
+		if !strings.Contains(body, resetURL) {
+			t.Errorf("password reset body missing reset URL: %q", body)
+		}
+		if !strings.Contains(body, "30 minutes") {
+			t.Errorf("password reset body missing expiry: %q", body)
+		}
+	}
+}
+
 func TestEnabledAllowsUnauthenticatedLocalSMTP(t *testing.T) {
 	svc := NewService(&config.Config{SMTPHost: "localhost", SMTPPort: 1025, SMTPFrom: "from@example.com"}, nil)
 	if !svc.Enabled() {

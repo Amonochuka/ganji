@@ -46,6 +46,7 @@ funding changes — several notes below are historical and reflect the older
 | 37 | Outbound payout ambiguity on `PayInvoice` timeouts/crash windows resolved with `payout_payment_hash` persistence + LND `TrackPaymentV2` (`/v2/router/track/{payment_hash}`) | 2026-12-02 (commit `f4d1083`) |
 | 38 | Milestone handler mapped `ErrInvalidTransition` to 500, `UpdateMilestone` omitted updated `milestone`, freelancer refresh button read `Check Freelancer Status`, and frontend BOLT-11 validation rejected uppercase prefixes | 2026-12-02 (commit `42c9426`) |
 | 39 | Unused deal-level escrow columns (`deals.preimage`, `preimage_hash`, `invoice`, `checking_id`), `GetDealByCheckingID`, `UpdateStatusIfCurrent`, legacy webhook fallback, and zero-milestone UI branches removed; `DealView.PreimageHash` mirrored from active milestone while keeping `deals.payee_invoice` M1 fallback | 2026-12-02 (commits `43757c4`, `9467dce`) |
+| 40 | Forgot-password flow was absent end to end; users had no reset link, reset-token storage, reset endpoint, or frontend recovery pages | 2026-12-11 (password reset migration, auth endpoints, SMTP email, and forgot/reset pages) |
 
 ## Remaining Issues
 

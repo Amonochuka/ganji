@@ -78,6 +78,8 @@ frontend/             Next.js app (out of scope here)
 | Deal service tests | `backend/internal/deals/service_test.go` |
 | Milestone types/transitions | `backend/internal/deals/types.go` (`Milestone`, `ValidMilestoneTransitions`) |
 | Milestones migration (000008) | `backend/migrations/000008_create_milestones_table.up.sql` |
+| Password reset migration (000010) | `backend/migrations/000010_create_password_reset_tokens_table.up.sql` |
+| Password reset auth service | `backend/internal/auth/service.go`, `backend/internal/auth/repository.go`, `backend/internal/auth/handler.go` |
 
 Milestone mode is the only escrow path inside the same `deals` module:
 `Service.CreateDealWithMilestones` → `FundMilestone` (M1) → `ReleaseMilestone` (canonical, idempotent) → `FundMilestone` (next). The webhook calls `CheckPayment`, which refreshes milestone holds via `refreshMilestonePayment` and the accepted-hold checker; public views and freelancer polling use the same refresh path.

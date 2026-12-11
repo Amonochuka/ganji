@@ -100,6 +100,67 @@ Public. Authenticate with email and password.
 
 The refresh token is set in the same `ganji_refresh` cookie as signup.
 
+### `POST /auth/forgot-password`
+
+Public. Requests a one-time password reset link for an email address.
+
+**Request**
+```json
+{
+  "email": "user@example.com"
+}
+```
+
+**Response `200`**
+```json
+{
+  "message": "If an account exists for that email, a password reset link has been sent."
+}
+```
+
+The response is intentionally identical for known and unknown email addresses. The reset token is 32 cryptographically random bytes encoded as hex, stored only as a SHA-256 hash, expires after 30 minutes, and is invalidated after use. A successful forgot-password request invalidates previous unused reset tokens for that account.
+
+### `POST /auth/reset-password`
+
+Public. Replaces the password using a valid one-time reset token.
+
+**Request**
+```json
+{
+  "token": "64-character reset token",
+  "password": "newSecurePassword1"
+}
+```
+
+**Response `200`**
+```json
+{
+  "message": "Password reset successfully."
+}
+```
+
+Resetting the password atomically consumes the token, updates `users.password_hash`, and revokes stored refresh tokens for the account. Expired, used, or unknown tokens return `400`.
+
+### `PATCH /auth/me`
+
+Authenticated. Changes the signed-in user's password.
+
+**Request**
+```json
+{
+  "new_password": "newSecurePassword1"
+}
+```
+
+**Response `200`**
+```json
+{
+  "message": "Password changed successfully."
+}
+```
+
+Passwords must be 8-1024 characters and contain both a letter and a digit. Changing the password revokes stored refresh tokens for the account.
+
 ### `POST /auth/refresh-token`
 
 Public. Rotate the refresh token and get a new access token. The refresh token is read from the `ganji_refresh` cookie; a JSON body with `refresh_token` is accepted as a fallback for non-browser clients.
