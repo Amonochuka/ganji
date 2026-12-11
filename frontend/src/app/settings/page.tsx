@@ -46,7 +46,6 @@ export default function SettingsPage() {
     setSuccess(false);
     try {
       if (!user) return;
-      await api.updatePayeeInvoice(user.id, { payee_invoice: defaultPayeeInvoice }, tokens.access_token);
       if (newPassword.trim()) {
         await api.changePassword(newPassword, tokens.access_token);
       }

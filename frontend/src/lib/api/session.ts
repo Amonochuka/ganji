@@ -11,7 +11,19 @@ export class ApiError extends Error {
   }
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
+const configuredApiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
+
+function apiBaseUrl(): string {
+  if (typeof window === "undefined") return configuredApiBase;
+
+  const isLanDevice = window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1";
+  if (isLanDevice && configuredApiBase.includes("localhost")) {
+    return configuredApiBase.replace("localhost", window.location.hostname);
+  }
+  return configuredApiBase;
+}
+
+const API_BASE = apiBaseUrl();
 const USER_KEY = "ganji_user";
 export const AUTH_TOKENS_UPDATED_EVENT = "ganji:tokens-refreshed";
 export const AUTH_SESSION_EXPIRED_EVENT = "ganji:session-expired";
