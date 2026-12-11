@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { api, type User } from "@/lib/api/api-client";
+import { PasswordInput } from "@/components/ui/password-input";
 import { useAuth } from "@/lib/auth/auth-context";
 
 export default function SettingsPage() {
@@ -122,16 +123,15 @@ export default function SettingsPage() {
               </div>
 
               <div className="space-y-3">
-                <label className="block text-sm text-ink-300">
-                  New password (leave blank to keep current)
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full rounded-lg border border-vault-border bg-vault-raised px-3 py-2 text-sm text-ink-300"
-                  />
-                  <p className="text-xs text-ink-500">Optional: change your password</p>
-                </label>
+                <PasswordInput
+                  label="New password (leave blank to keep current)"
+                  name="new_password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full"
+                />
+                <p className="text-xs text-ink-500">Optional: change your password</p>
               </div>
 
               <Button
