@@ -48,14 +48,7 @@ export default function SettingsPage() {
       if (!user) return;
       await api.updatePayeeInvoice(user.id, { payee_invoice: defaultPayeeInvoice }, tokens.access_token);
       if (newPassword.trim()) {
-        await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080"}/auth/me`, {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${tokens.access_token}`,
-          },
-          body: JSON.stringify({ new_password: newPassword }),
-        });
+        await api.changePassword(newPassword, tokens.access_token);
       }
       setUser((prev) => {
         if (!prev) return prev;

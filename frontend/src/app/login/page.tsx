@@ -95,6 +95,11 @@ export default function LoginPage() {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
+        <div className="flex justify-end">
+          <Link href="/forgot-password" className="text-sm font-medium text-gold-500 hover:text-gold-400">
+            Forgot password?
+          </Link>
+        </div>
         <Button type="submit" isLoading={isSubmitting} size="lg">
           Log in
         </Button>

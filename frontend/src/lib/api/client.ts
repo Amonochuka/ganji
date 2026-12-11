@@ -203,6 +203,18 @@ export const api = {
     return this.get<{ user: User }>("/auth/me", token);
   },
 
+  forgotPassword(email: string) {
+    return this.post<{ message: string }>("/auth/forgot-password", { email });
+  },
+
+  resetPassword(token: string, password: string) {
+    return this.post<{ message: string }>("/auth/reset-password", { token, password });
+  },
+
+  changePassword(newPassword: string, token: string) {
+    return this.patch<{ message: string }>("/auth/me", { new_password: newPassword }, token);
+  },
+
   // Live CV (public)
   getCVProfile(slug: string) {
     return this.get<{ profile: CVProfile }>(`/cv/${slug}`);
