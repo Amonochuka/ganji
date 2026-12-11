@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/url"
 	"strings"
 	"time"
 
@@ -209,6 +210,19 @@ func (s *Service) SendMilestoneMoved(ctx context.Context, freelancerEmail, freel
 }
 
 // SendAssistRequested notifies a deal participant that operator assistance was requested.
+func (s *Service) SendPasswordReset(ctx context.Context, recipientEmail, recipientName, resetToken string) error {
+	if !s.Enabled() {
+		return nil
+	}
+
+	frontendURL := strings.TrimRight(s.frontendURL(), "/")
+	resetURL := frontendURL + "/reset-password?token=" + url.QueryEscape(resetToken)
+	subject := "Reset your Ganji password"
+	htmlBody := passwordResetHTML(recipientName, resetURL)
+	textBody := passwordResetText(recipientName, resetURL)
+	return s.send(ctx, recipientEmail, subject, textBody, htmlBody)
+}
+
 func (s *Service) SendAssistRequested(ctx context.Context, recipientEmail, recipientName, dealTitle, reason, dealID string) error {
 	if !s.Enabled() {
 		return nil
@@ -735,4 +749,36 @@ View deal: %s/deals/%s
 Deal ID: %s
 Time: %s
 `, name, title, reason, frontendURL, dealID, dealID, time.Now().Format("Jan 2, 2006 15:04 MST"))
+}
+
+func passwordResetHTML(name, resetURL string) string {
+	return fmt.Sprintf(`<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0;padding:24px;background:#0a0c0e;color:#faf9f6;font-family:Arial,sans-serif;">
+  <div style="max-width:560px;margin:0 auto;border:1px solid #22262b;border-radius:8px;overflow:hidden;background:#111316;">
+    <div style="background:#d4a843;padding:24px;text-align:center;color:#0a0c0e;font-size:20px;font-weight:700;">Ganji password reset</div>
+    <div style="padding:24px;">
+      <p>Hi %s,</p>
+      <p>We received a request to reset your Ganji password.</p>
+      <p style="text-align:center;margin:28px 0;"><a href="%s" style="background:#d4a843;color:#0a0c0e;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:700;">Reset password</a></p>
+      <p>This link expires in 30 minutes and can only be used once.</p>
+      <p>If you did not request this, you can ignore this email. Your password has not changed.</p>
+    </div>
+  </div>
+</body>
+</html>`, template.HTMLEscapeString(name), template.HTMLEscapeString(resetURL))
+}
+
+func passwordResetText(name, resetURL string) string {
+	return fmt.Sprintf(`Hi %s,
+
+We received a request to reset your Ganji password.
+
+Reset your password: %s
+
+This link expires in 30 minutes and can only be used once.
+
+If you did not request this, you can ignore this email. Your password has not changed.
+`, name, resetURL)
 }

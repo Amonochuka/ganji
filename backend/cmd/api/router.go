@@ -75,7 +75,8 @@ func setupRouter(cfg *config.Config, dbConn *sql.DB, uploadStore storage.Storage
 	tokenManager := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTRefreshSecret)
 
 	authRepo := auth.NewRepository(dbConn)
-	authService := auth.NewService(authRepo, tokenManager)
+	emailSvc := email.NewService(cfg, authRepo)
+	authService := auth.NewService(authRepo, tokenManager, emailSvc)
 
 	// Promote the configured operator emails (OPERATOR_EMAILS) so their next
 	// login mints access tokens with is_operator=true. Safe on every boot.
@@ -133,7 +134,6 @@ func setupRouter(cfg *config.Config, dbConn *sql.DB, uploadStore storage.Storage
 		outgoingPaymentTracker = client
 	}
 
-	emailSvc := email.NewService(cfg, authRepo)
 	dealOptions := []deals.Option{
 		deals.WithCVAnchorer(cvService),
 		deals.WithStorage(uploadStore, cfg.MaxUploadBytes),
