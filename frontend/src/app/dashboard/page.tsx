@@ -236,7 +236,7 @@ export default function Dashboard() {
 
 function DashboardHeader({ user, role, canViewAsClient, canViewAsFreelancer, onLogout }: { user: { display_name: string; slug?: string; is_operator?: boolean } | null; role: ViewRole; canViewAsClient?: boolean; canViewAsFreelancer?: boolean; onLogout?: () => void }) {
   return (
-    <header className="border-b border-vault-border bg-vault-bg/80 backdrop-blur-sm sticky top-0 z-50">
+    <header className="border-b border-vault-border bg-vault-bg/95 sticky top-0 z-50">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
         <Link href="/dashboard" className="brand-wordmark" aria-label="Ganji Dashboard">
           ganji

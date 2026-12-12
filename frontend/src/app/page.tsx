@@ -6,19 +6,31 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { useRouter } from "next/navigation";
 
 export default function Home() {
-  const { user, isLoading, logout } = useAuth();
   const router = useRouter();
+  const { user } = useAuth();
 
   return (
     <main className="flex min-h-screen flex-col bg-vault-bg">
-      <header className="border-b border-vault-border bg-vault-bg/80 backdrop-blur-sm sticky top-0 z-50">
+      <header className="border-b border-vault-border bg-vault-bg/95 sticky top-0 z-50">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
           <Link href="/" className="brand-wordmark" aria-label="Ganji Home">
             ganji
           </Link>
+          <nav className="hidden items-center gap-6 text-sm md:flex">
+            {user ? (
+              <Link href="/dashboard" className="text-ink-300 hover:text-ink-100">Dashboard</Link>
+            ) : (
+              <>
+                <Link href="/login" className="text-ink-300 hover:text-ink-100">Log in</Link>
+                <Link href="/signup" className="text-vault-bg">
+                  <Button size="sm">Create account</Button>
+                </Link>
+              </>
+            )}
+          </nav>
           <button
-            className="md:hidden flex items-center gap-2 p-2 rounded-lg bg-vault-raised text-ink-300 hover:bg-vault-border"
-            onClick={() => router.push("/")}
+            className="md:hidden flex items-center gap-2 p-2 rounded-md border border-vault-border text-ink-300"
+            onClick={() => router.push(user ? "/dashboard" : "/login")}
             aria-label="Menu"
           >
             <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -30,40 +42,38 @@ export default function Home() {
         </div>
       </header>
 
-      <section className="flex-1 flex flex-col items-center justify-center gap-12 px-6 py-20 md:py-32">
-        <div className="mx-auto max-w-4xl text-center">
-          <div className="mb-8 flex items-center justify-center gap-3">
-            <span className="logo-gnj">ganji</span>
+      <section className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-16 px-6 py-16 md:py-24">
+        <div className="grid items-end gap-10 border-b border-vault-border pb-16 md:grid-cols-[minmax(0,1fr)_320px]">
+          <div>
+            <p className="mb-5 text-sm font-medium text-gold-500">Bitcoin-native freelance escrow</p>
+            <h1 className="max-w-3xl font-display text-4xl font-semibold leading-[1.08] text-ink-100 md:text-6xl">
+              Work delivered.<br />
+              <span className="text-ink-300">Payment protected.</span>
+            </h1>
           </div>
-
-          <h1 className="mb-6 font-display text-4xl md:text-5xl lg:text-6xl font-semibold hero-gradient leading-tight">
-            You do the work.<br />
-            <span className="text-gold-400">Lightning handles the trust.</span>
-          </h1>
-
-          <div className="mt-6 mb-8 flex flex-col items-center justify-center gap-2">
-            <div className="w-full max-w-32 h-1 bg-vault-border border-t border-vault-border rounded-t-lg rounded-b-lg" />
-            <span className="text-xs text-ink-500 uppercase tracking-widest">Powered by Bitcoin Lightning</span>
-          </div>
-
-          <div className="flex flex-col items-center justify-center gap-4">
+          <div className="md:pb-1">
+            <p className="mb-6 max-w-sm text-base leading-relaxed text-ink-500">
+              Ganji holds a client&apos;s payment on Lightning until work is approved. Clear milestones, dated reviews, and independent dispute resolution.
+            </p>
+            <div className="flex flex-col gap-3 sm:flex-row md:flex-col">
             <Link href="/signup">
-              <Button size="lg" className="w-full py-3.5 px-8 text-base">
-                Start Escrowing
+              <Button size="lg" className="w-full">
+                Start an escrow
               </Button>
             </Link>
             <Link href="/login">
-              <Button variant="outline" size="lg" className="w-full py-3.5 px-8 text-base">
-                Log In
+              <Button variant="outline" size="lg" className="w-full">
+                Log in
               </Button>
             </Link>
+            </div>
           </div>
-
-          <EscrowFlow />
         </div>
 
-        <div className="mt-8 w-full max-w-4xl">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <EscrowFlow />
+
+        <div className="w-full">
+          <div className="grid grid-cols-1 border-t border-vault-border md:grid-cols-3">
             <FeatureCard
               icon={<path d="M7 10V7a5 5 0 0 1 10 0v3m-11 0h12v10H6V10Zm6 4v2" />}
               title="Protection for Both Sides"
@@ -99,12 +109,14 @@ export default function Home() {
 
 function EscrowFlow() {
   return (
-    <section aria-label="How Ganji escrow works" className="mx-auto mt-16 w-full max-w-4xl">
-      <p className="mb-6 text-center text-[11px] font-medium uppercase tracking-[0.22em] text-ink-500">
-        A simple, protected flow
-      </p>
-      <div className="relative grid grid-cols-1 gap-5 sm:grid-cols-5 sm:gap-2">
-        <div className="absolute bottom-10 left-6 top-6 w-px bg-gradient-to-b from-vault-border via-gold-500/50 to-vault-border sm:bottom-auto sm:left-[10%] sm:right-[10%] sm:top-6 sm:h-px sm:w-auto sm:bg-gradient-to-r" aria-hidden="true" />
+    <section aria-label="How Ganji escrow works" className="w-full">
+      <div className="mb-7 flex items-end justify-between border-b border-vault-border pb-4">
+        <div>
+          <p className="text-sm font-medium text-gold-500">The escrow flow</p>
+          <h2 className="mt-1 font-display text-2xl font-semibold text-ink-100">One hold. Clear decisions.</h2>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 border-l border-vault-border sm:grid-cols-5 sm:border-l-0">
         <FlowStep
           label="Invoice ready"
           detail="Freelancer shares a payout invoice"
@@ -148,8 +160,8 @@ function FlowStep({ label, detail, icon, featured = false, alternate = false }: 
   alternate?: boolean;
 }) {
   return (
-    <div className="relative z-10 flex items-center gap-4 bg-vault-bg sm:flex-col sm:gap-0">
-      <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border bg-vault-bg sm:mb-3 ${featured ? "border-gold-500/60 text-gold-400 shadow-[0_0_24px_rgba(196,150,50,0.16)]" : alternate ? "border-amber-700/50 text-amber-300" : "border-vault-border text-ink-300"}`}>
+    <div className="relative flex items-start gap-4 border-b border-vault-border py-5 pl-5 sm:min-h-36 sm:flex-col sm:border-b-0 sm:border-r sm:px-4 sm:last:border-r-0 sm:first:pl-0">
+      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border ${featured ? "border-gold-500/60 text-gold-400" : alternate ? "border-amber-700/50 text-amber-300" : "border-vault-border text-ink-300"}`}>
         <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           {icon}
         </svg>
@@ -173,9 +185,9 @@ function FeatureCard({
 }) {
   return (
     <div
-      className={`vault-card p-6 text-center cursor-pointer transition-all hover:border-gold-500/30 hover:shadow-[0_0_0_1px_rgba(196,150,50,0.15)]`}
+      className="border-b border-vault-border py-7 md:border-b-0 md:border-r md:px-7 md:first:pl-0 md:last:border-r-0 md:last:pr-0"
     >
-      <div className="mx-auto mb-4 flex h-10 w-10 items-center justify-center text-gold-400">
+      <div className="mb-4 flex h-9 w-9 items-center justify-center text-gold-400">
         <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           {icon}
         </svg>
