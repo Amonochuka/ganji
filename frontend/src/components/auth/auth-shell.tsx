@@ -23,13 +23,13 @@ export function AuthShell({ eyebrow, title, subtitle, children, footer }: AuthSh
       </div>
       <header className="w-full max-w-md">
         <div className="text-center">
-          <p className="mb-2 font-mono text-xs uppercase tracking-[0.2em] text-gold-500">{eyebrow}</p>
+          <p className="mb-2 text-xs font-medium text-gold-500">{eyebrow}</p>
           <h1 className="mb-2 font-display text-2xl md:text-3xl font-semibold text-ink-100">{title}</h1>
           <p className="text-sm text-ink-500">{subtitle}</p>
         </div>
       </header>
 
-      <div className="w-full max-w-md vault-card p-6 md:p-8 vault-seam">
+      <div className="w-full max-w-md vault-card p-6 md:p-8">
         <div className="flex flex-col gap-6">{children}</div>
 
         {footer && (

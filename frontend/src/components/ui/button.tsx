@@ -10,7 +10,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ variant = "primary", size = "md", isLoading, disabled, className = "", children, ...props }, ref) => {
-    const base = "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 focus-visible:ring-offset-2 focus-visible:ring-offset-vault-bg disabled:opacity-50 disabled:cursor-not-allowed";
+    const base = "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 focus-visible:ring-offset-2 focus-visible:ring-offset-vault-bg disabled:opacity-50 disabled:cursor-not-allowed";
 
     const sizes = {
       sm: "px-3 py-1.5 text-xs",
@@ -19,7 +19,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     };
 
     const variants = {
-      primary: "bg-gold-500 text-vault-bg hover:bg-gold-600 active:bg-gold-700 shadow-[0_4px_14px_rgba(196,150,50,0.3)] hover:shadow-[0_6px_20px_rgba(196,150,50,0.4)]",
+      primary: "bg-gold-500 text-vault-bg hover:bg-gold-400 active:bg-gold-600",
       ghost: "bg-transparent text-ink-100 hover:bg-vault-raised active:bg-vault-border",
       outline: "border border-vault-border bg-transparent text-ink-100 hover:bg-vault-raised active:bg-vault-border hover:border-gold-500/50",
       danger: "bg-red-600/20 text-red-400 hover:bg-red-600/30 active:bg-red-600/40 border border-red-600/30 hover:border-red-500/50",

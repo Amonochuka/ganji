@@ -20,7 +20,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           ref={ref}
           id={inputId}
           className={`
-            rounded-lg bg-vault-surface border px-3 py-2.5 text-sm text-ink-100
+            rounded-md bg-vault-surface border px-3 py-2.5 text-sm text-ink-100
             placeholder:text-ink-700
             transition-colors
             focus:outline-none focus:ring-2 focus:ring-gold-500 focus:border-transparent
