@@ -3,11 +3,9 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth/auth-context";
-import { useRouter } from "next/navigation";
 
 export default function Home() {
-  const router = useRouter();
-  const { user } = useAuth();
+  const { user, isLoading } = useAuth();
 
   return (
     <main className="flex min-h-screen flex-col bg-vault-bg">
@@ -16,29 +14,11 @@ export default function Home() {
           <Link href="/" className="brand-wordmark" aria-label="Ganji Home">
             ganji
           </Link>
-          <nav className="hidden items-center gap-6 text-sm md:flex">
-            {user ? (
+          <nav className="flex items-center gap-6 text-sm">
+            {!isLoading && user && (
               <Link href="/dashboard" className="text-ink-300 hover:text-ink-100">Dashboard</Link>
-            ) : (
-              <>
-                <Link href="/login" className="text-ink-300 hover:text-ink-100">Log in</Link>
-                <Link href="/signup" className="text-vault-bg">
-                  <Button size="sm">Create account</Button>
-                </Link>
-              </>
             )}
           </nav>
-          <button
-            className="md:hidden flex items-center gap-2 p-2 rounded-md border border-vault-border text-ink-300"
-            onClick={() => router.push(user ? "/dashboard" : "/login")}
-            aria-label="Menu"
-          >
-            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="3" y1="6" x2="21" y2="6" />
-              <line x1="3" y1="12" x2="21" y2="12" />
-              <line x1="3" y1="18" x2="21" y2="18" />
-            </svg>
-          </button>
         </div>
       </header>
 
@@ -56,16 +36,20 @@ export default function Home() {
               Ganji holds a client&apos;s payment on Lightning until work is approved. Clear milestones, dated reviews, and independent dispute resolution.
             </p>
             <div className="flex flex-col gap-3 sm:flex-row md:flex-col">
-            <Link href="/signup">
-              <Button size="lg" className="w-full">
-                Start an escrow
-              </Button>
-            </Link>
-            <Link href="/login">
-              <Button variant="outline" size="lg" className="w-full">
-                Log in
-              </Button>
-            </Link>
+              {!isLoading && (user ? (
+                <Link href="/deals/new">
+                  <Button size="lg" className="w-full">Create a deal</Button>
+                </Link>
+              ) : (
+                <>
+                  <Link href="/signup">
+                    <Button size="lg" className="w-full">Start an escrow</Button>
+                  </Link>
+                  <Link href="/login">
+                    <Button variant="outline" size="lg" className="w-full">Log in</Button>
+                  </Link>
+                </>
+              ))}
             </div>
           </div>
         </div>
