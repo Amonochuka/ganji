@@ -526,6 +526,9 @@ func TestReleaseMilestoneHappyPathSettlesAndPays(t *testing.T) {
 	if rm.PayoutCheckingID == "" {
 		t.Fatal("expected payout checking id recorded")
 	}
+	if rm.PayoutPaymentHash != "dec" || repo.milestones[m.ID].PayoutPaymentHash != "dec" {
+		t.Fatalf("expected decoded payout payment hash to be persisted, got result=%q stored=%q", rm.PayoutPaymentHash, repo.milestones[m.ID].PayoutPaymentHash)
+	}
 }
 
 func TestReleaseMilestoneDoubleCallIsIdempotent(t *testing.T) {

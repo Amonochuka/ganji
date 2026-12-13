@@ -8,11 +8,6 @@ export function DealHeader({ user, role }: { user: { email?: string } | null; ro
       <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-6">
         <Link href={dashboardHref} className="brand-wordmark" aria-label="Ganji Dashboard">ganji</Link>
         <div className="flex items-center gap-3">
-          {role && (
-            <span className="text-xs px-2 py-1 rounded-full border border-vault-border text-ink-300">
-              {role === "operator" ? "Operator view" : role === "client" ? "Client view" : "Freelancer view"}
-            </span>
-          )}
           <span className="text-xs font-mono text-ink-500">{user?.email ?? ""}</span>
         </div>
       </div>
