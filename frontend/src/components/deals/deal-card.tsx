@@ -99,7 +99,7 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
 
   return (
     <article
-      className={`vault-card p-6 transition-all hover:border-gold-500/50 ${onClick ? "cursor-pointer hover:shadow-[0_0_0_1px_rgba(196,150,50,0.2)]" : ""}`}
+      className={`rounded-lg border border-vault-border bg-vault-surface p-5 ${onClick ? "cursor-pointer transition-colors hover:border-ink-700" : ""}`}
       onClick={onClick}
       onKeyDown={(event) => {
         if (onClick && (event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) {
@@ -112,21 +112,21 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
     >
       <div className="flex items-start justify-between gap-4 mb-4">
         <div className="flex-1 min-w-0">
-          <h3 className="font-display text-lg font-semibold text-ink-100 truncate">{deal.title}</h3>
+          <h3 className="font-display text-base font-semibold text-ink-100 truncate">{deal.title}</h3>
           <p className="mt-1 text-sm text-ink-500 font-mono">{deal.source_platform}</p>
         </div>
         <div className="flex items-center gap-2">
           {viewerRole && (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border bg-vault-raised text-ink-300 border-vault-border whitespace-nowrap">
+            <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium border bg-vault-raised text-ink-300 border-vault-border whitespace-nowrap">
               {viewerRole === "operator" ? "Operator" : viewerRole === "client" ? "Client" : "Freelancer"}
             </span>
           )}
           {stuck && (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border bg-red-600/20 text-red-400 border-red-600/30 whitespace-nowrap">
+            <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium border bg-red-600/10 text-red-400 border-red-600/30 whitespace-nowrap">
               Stuck
             </span>
           )}
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${statusClassName} whitespace-nowrap`}>
+          <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium border ${statusClassName} whitespace-nowrap`}>
             <StatusIcon status={displayStatus} /> {statusLabel}
           </span>
         </div>
@@ -134,7 +134,7 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
 
       <div className="grid grid-cols-2 gap-4 mb-4">
         <div>
-          <p className="text-xs text-ink-500 uppercase tracking-wide">Total amount</p>
+          <p className="text-xs text-ink-500">Total amount</p>
           <p className="font-mono text-xl font-medium text-ink-100 mono-tabular">{amount}</p>
           {!isTerminalDeal && activeMilestone && activeMilestoneLabel && (
             <p className="mt-1 text-xs text-gold-400">
@@ -143,7 +143,7 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
           )}
         </div>
         <div>
-          <p className="text-xs text-ink-500 uppercase tracking-wide">Client</p>
+          <p className="text-xs text-ink-500">Client</p>
           <p className="text-sm text-ink-300 truncate font-mono">{deal.client_email}</p>
         </div>
       </div>
@@ -155,7 +155,7 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
         {deal.share_token && viewerRole !== "client" && (
           <button
             type="button"
-            className="text-xs text-gold-500 hover:text-gold-400 font-medium underline underline-offset-1"
+            className="text-xs text-gold-500 hover:text-gold-400 hover:underline focus-visible:underline font-medium"
             onClick={(e) => {
               e.stopPropagation();
               void copyShareLink();
