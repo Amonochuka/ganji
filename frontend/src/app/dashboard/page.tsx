@@ -131,7 +131,7 @@ export default function Dashboard() {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
             <div>
               <h1 className="font-display text-3xl font-semibold text-ink-100">
-                {user?.is_operator ? "Operator Dashboard" : role === "client" ? "Client Dashboard" : "Freelancer Dashboard"}
+                {user?.is_operator ? "Operator Dashboard" : role === "client" ? "Client Dashboard" : "Dashboard"}
               </h1>
               <p className="mt-1 text-sm text-ink-500">
                 {filteredDeals.length} of {visibleDeals.length} deal{visibleDeals.length !== 1 ? "s" : ""} •{" "}
@@ -139,7 +139,7 @@ export default function Dashboard() {
                   ? "Triage all escrows"
                   : role === "client"
                     ? "Review, approve, reject, or exit deals where you are the client"
-                    : "Manage escrows where you are the freelancer"}
+                    : "Manage your deals"}
               </p>
             </div>
             {!user?.is_operator && role === "freelancer" && (
@@ -246,7 +246,7 @@ function DashboardHeader({ user, role, canViewAsClient, canViewAsFreelancer, onL
             <span className="flex items-center gap-2 text-xs">
               {canViewAsFreelancer && (
                 <Link href="/dashboard?role=freelancer" className={role === "freelancer" ? "font-medium text-gold-400" : "text-ink-400 hover:text-gold-400"}>
-                  Freelancer
+                  Dashboard
                 </Link>
               )}
               {canViewAsClient && canViewAsFreelancer && <span className="text-ink-500">/</span>}

@@ -116,11 +116,6 @@ export function DealCard({ deal, viewerRole, onClick }: DealCardProps) {
           <p className="mt-1 text-sm text-ink-500 font-mono">{deal.source_platform}</p>
         </div>
         <div className="flex items-center gap-2">
-          {viewerRole && (
-            <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium border bg-vault-raised text-ink-300 border-vault-border whitespace-nowrap">
-              {viewerRole === "operator" ? "Operator" : viewerRole === "client" ? "Client" : "Freelancer"}
-            </span>
-          )}
           {stuck && (
             <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium border bg-red-600/10 text-red-400 border-red-600/30 whitespace-nowrap">
               Stuck
