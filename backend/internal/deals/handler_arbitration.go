@@ -138,5 +138,5 @@ func (h *Handler) ReconcileMilestone(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"milestone": m, "milestone_id": m.ID, "status": m.Status})
+	c.JSON(http.StatusOK, gin.H{"milestone": milestoneViewFrom(*m), "milestone_id": m.ID, "status": m.Status})
 }

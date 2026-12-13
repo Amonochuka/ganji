@@ -661,7 +661,10 @@ Share-token milestone actions (views/funding are unauthenticated; money-state ac
 Operator (arbitration):
 
 - `POST /disputes/deals/:dealID/milestones/:milestoneID/resolve` (operator only, `OperatorRequired`). Body `{resolution: "release" | "refund"}`. Resolves a `disputed`/`rejected` milestone: `release` → canonical `ReleaseMilestone` (settle + pay) + advance sequence/finalize deal; `refund` → `CancelHold` + `refunded`. `release` is also accepted from `work_submitted`/`completed` for parity. Milestone `refund` does not auto-fund the next milestone.
-- `POST /deals/:dealID/milestones/:milestoneID/reconcile` (operator only, `OperatorRequired`). Body `{action: "confirm_payout"|"reset_payout", payout_checking_id?}`. `confirm_payout` verifies the outgoing LNbits payout is paid/terminal success and the milestone hold is settled, then records payout and releases the milestone without moving money. `reset_payout` clears an unconfirmed milestone payout-attempt marker when no payout checking ID is recorded.
+- `POST /deals/:dealID/milestones/:milestoneID/reconcile` (operator only, `OperatorRequired`; UI: `/operator/deals/[dealId]/reconcile`). Body `{action: "confirm_payout"|"reset_payout", payout_checking_id?}`.
+  - `confirm_payout` verifies the outgoing payment and that the milestone hold is settled, then records the payout and releases the milestone without moving money. With LND tracking configured, Ganji verifies against the stored outgoing `payout_payment_hash`; `payout_checking_id` may be omitted. Without LND tracking, supply the LNbits outgoing checking ID.
+  - `reset_payout` clears an unconfirmed attempt only when there is no recorded payout checking ID and tracking shows that retry is safe. A succeeded or in-flight payment cannot be reset.
+  - The payment hash is internal and is not included in API views. Operators see the stuck-payout indicator on deal detail and use the reconcile page; they do not need to copy the hash from the UI.
 
 ---
 

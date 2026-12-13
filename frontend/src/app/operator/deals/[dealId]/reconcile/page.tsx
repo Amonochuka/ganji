@@ -91,8 +91,11 @@ export default function ReconcilePage() {
               </div>
               {action === "confirm_payout" && (
                 <div className="space-y-3">
-                  <label className="block text-sm text-ink-300">Payout checking ID (from LNbits)</label>
-                  <input type="text" value={payoutId} onChange={(e) => setPayoutId(e.target.value)} className="w-full rounded-lg border border-vault-border bg-vault-raised px-3 py-2 text-sm font-mono text-ink-300" />
+                  <label htmlFor="payout-checking-id" className="block text-sm text-ink-300">Payout checking ID (from LNbits)</label>
+                  <input id="payout-checking-id" type="text" value={payoutId} onChange={(e) => setPayoutId(e.target.value)} className="w-full rounded-lg border border-vault-border bg-vault-raised px-3 py-2 text-sm font-mono text-ink-300" />
+                  <p className="text-xs text-ink-500">
+                    Leave blank to verify the saved payment hash when LND tracking is configured; otherwise enter the outgoing payment&apos;s LNbits checking ID.
+                  </p>
                 </div>
               )}
               <Button onClick={handleSubmit} disabled={submitting || !milestoneId} isLoading={submitting}>Submit</Button>

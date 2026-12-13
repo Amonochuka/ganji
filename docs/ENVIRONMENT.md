@@ -31,6 +31,11 @@ be verified/locked through the new funding flow and `FundDeal` returns `503`.
 `locked` (shown as **Funds Held**) requires matching hash/amount, `State == ACCEPTED`,
 `settled == false`, and `settle_date == 0`; LNbits `paid=true` is not proof of
 funds. Both the webhook and `CheckPayment` require accepted-hold verification.
+The same LND REST client also tracks outgoing payout hashes with `TrackPaymentV2`
+to recover ambiguous payout responses and prevent duplicate sends. Without LND
+REST configured, the accepted-hold checks are unavailable and hash-based
+outgoing-payout recovery is disabled; LNbits checking IDs remain usable when
+available.
 
 Linked-wallet endpoints are public `POST /public/deals/:shareToken/fund`
 (`{wallet_url, wallet_key, milestone_id?}`) and protected
