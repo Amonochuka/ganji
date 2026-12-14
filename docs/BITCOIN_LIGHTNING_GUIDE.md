@@ -104,8 +104,9 @@ Ganji tracks ambiguous attempts to avoid accidentally paying twice.
 
 For example:
 
-> payee invoice expires `2027-01-08T23:59:58Z`, before the review window ends
-> `2027-01-08T23:59:59Z`
+> invalid input: payee invoice expires `2027-01-08T23:59:58Z`, before the
+> milestone review window ends `2027-01-08T23:59:59Z`; generate an invoice
+> valid through `2027-01-08T23:59:59Z`
 
 That invoice expires one second too early, so Ganji rejects it rather than risk
 reaching the end of the review period with an unpayable payout invoice. BOLT11
