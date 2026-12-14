@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/api-client";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatCurrency } from "@/lib/utils/format";
+import { getInvoiceExpirySeconds } from "@/lib/utils/invoice-expiry";
 import { copyText } from "@/lib/utils/clipboard";
 import {
   DealHeader,
@@ -293,13 +294,11 @@ export default function DealDetailPage() {
       const expiresAt =
         Date.parse(openMilestone.work_due_at) +
         ((openMilestone.review_days ?? 0) + 1) * 86400000;
-      const remainingSeconds = Math.ceil((expiresAt - Date.now()) / 1000);
-      if (!Number.isFinite(remainingSeconds) || remainingSeconds <= 0) {
+      expirySeconds = getInvoiceExpirySeconds(expiresAt);
+      if (expirySeconds <= 0) {
         setPayeeWalletError("This milestone's due date plus review window has passed; set a future due date before generating an invoice");
         return;
       }
-      // BOLT11 expiry is measured from the wallet's whole-second issue time.
-      expirySeconds = remainingSeconds + 60;
     }
     setIsGeneratingPayeeInvoice(true);
     setPayeeWalletError(null);

@@ -10,6 +10,7 @@ import { FormBanner } from "@/components/ui/form-banner";
 import { api, type CreateDealRequest } from "@/lib/api/api-client";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatCurrency } from "@/lib/utils/format";
+import { getInvoiceExpirySeconds } from "@/lib/utils/invoice-expiry";
 
 type MilestoneDraft = { title: string; amount_sats: string; review_days: string; payee_invoice?: string; work_start_date: string; work_due_date: string };
 
@@ -33,8 +34,7 @@ function invoiceExpirySeconds(date: string, reviewDays: number) {
   const dueAt = Date.parse(`${date}T23:59:59.000Z`);
   if (!Number.isFinite(dueAt)) return 0;
   const expiresAt = dueAt + (reviewDays + 1) * 86400000;
-  const remainingSeconds = Math.ceil((expiresAt - Date.now()) / 1000);
-  return remainingSeconds > 0 ? remainingSeconds + 60 : 0;
+  return getInvoiceExpirySeconds(expiresAt);
 }
 
 export default function CreateDealPage() {
