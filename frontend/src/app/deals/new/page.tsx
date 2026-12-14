@@ -33,7 +33,8 @@ function invoiceExpirySeconds(date: string, reviewDays: number) {
   const dueAt = Date.parse(`${date}T23:59:59.000Z`);
   if (!Number.isFinite(dueAt)) return 0;
   const expiresAt = dueAt + (reviewDays + 1) * 86400000;
-  return Math.floor((expiresAt - Date.now()) / 1000);
+  const remainingSeconds = Math.ceil((expiresAt - Date.now()) / 1000);
+  return remainingSeconds > 0 ? remainingSeconds + 60 : 0;
 }
 
 export default function CreateDealPage() {

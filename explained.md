@@ -9,6 +9,7 @@ separate file in [`docs/`](./docs/) for easier navigation.
 
 | Document | Description |
 |---|---|
+| [`BITCOIN_LIGHTNING_GUIDE.md`](./docs/BITCOIN_LIGHTNING_GUIDE.md) | Plain-language guide to Bitcoin units, Lightning invoices, escrow, and payouts |
 | [`ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | Module layout, layering, key files table |
 | [`DEAL_LIFECYCLE.md`](./docs/DEAL_LIFECYCLE.md) | State machine, transitions, money-move rules |
 | [`MONEY_FLOW.md`](./docs/MONEY_FLOW.md) | Hold invoices, LNbits endpoints, webhook/poll/approve/dispute/arbitration/sweep |
@@ -29,9 +30,10 @@ freelancers**. A freelancer and a client transact over any channel (WhatsApp,
 Telegram, X, email) — Ganji just provides the escrow, the payment link, and a
 cryptographically anchored reputation layer (the **Live CV**).
 
-The escrow is **network-as-escrow**: instead of holding sats in a hot wallet,
-Ganji draws a Lightning **hold invoice** on the escrow node Es and the Lightning
-Network itself keeps the funds until the client approves. Nothing is custodial.
+The escrow uses Lightning **hold invoices** on a configured escrow node. When
+paid, the invoice remains an accepted, unsettled HTLC until the hold is settled
+or cancelled. This is not on-chain Bitcoin escrow or trustless multisig: the
+configured node and its operator/backend are trusted to resolve holds correctly.
 
 ```
 freelancer creates deal   ──►  Ganji generates R and a hold invoice for amount_sats

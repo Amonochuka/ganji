@@ -1,8 +1,8 @@
 # Ganji
 
-**Non-custodial Bitcoin Lightning escrow + a cryptographically anchored freelancer reputation layer.**
+**Bitcoin Lightning hold-invoice escrow + a cryptographically anchored freelancer reputation layer.**
 
-Ganji ("money" in Sheng) lets freelancers and clients transact safely over any channel — WhatsApp, Telegram, X, LinkedIn, or email — without platform lock-in or bank accounts. Instead of holding funds in a custodial wallet, Ganji draws a Lightning **hold invoice** on the escrow node (`Es`). Funds remain locked on the Lightning Network until the client approves delivery, which settles the hold and pays the freelancer's invoice. If a milestone is rejected or disputed, funds freeze on-chain/in-HTLC for independent operator review. Released work is hashed (`SHA-256`) and anchored via **OpenTimestamps** onto the freelancer's public **Live CV**.
+Ganji ("money" in Sheng) lets freelancers and clients transact safely over any channel — WhatsApp, Telegram, X, LinkedIn, or email — without platform lock-in or bank accounts. Each milestone is funded with a Lightning **hold invoice** on the configured escrow node. The payment remains an accepted, unsettled Lightning HTLC until approval settles it and Ganji pays the freelancer's invoice. A dispute keeps the hold unresolved for operator review. This is Lightning escrow, not an on-chain Bitcoin contract or trustless multisig: the configured node and its operator/backend are trusted to settle or cancel holds correctly. Released work is hashed (`SHA-256`) and anchored via **OpenTimestamps** onto the freelancer's public **Live CV**.
 
 ---
 
@@ -127,6 +127,7 @@ Never edit a migration already applied to a shared or production environment —
 | Document | Contents |
 |---|---|
 | [`explained.md`](./explained.md) & [`backend/explained.md`](./backend/explained.md) | Architecture walkthrough: money paths, state machine, escrow design |
+| [`docs/BITCOIN_LIGHTNING_GUIDE.md`](./docs/BITCOIN_LIGHTNING_GUIDE.md) | Plain-language Bitcoin/Lightning guide for deals, hold invoices, payouts, and expiry |
 | [`docs/API_REFERENCE.md`](./docs/API_REFERENCE.md) | Endpoints, request/response shapes, error codes |
 | [`docs/DEAL_LIFECYCLE.md`](./docs/DEAL_LIFECYCLE.md) | Milestone state machine, transitions, money-move rules |
 | [`docs/MONEY_FLOW.md`](./docs/MONEY_FLOW.md) | Hold invoices, LNbits/LND endpoints, webhook/poll/release/dispute/sweep |

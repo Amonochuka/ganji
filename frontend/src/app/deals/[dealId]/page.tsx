@@ -293,11 +293,13 @@ export default function DealDetailPage() {
       const expiresAt =
         Date.parse(openMilestone.work_due_at) +
         ((openMilestone.review_days ?? 0) + 1) * 86400000;
-      expirySeconds = Math.floor((expiresAt - Date.now()) / 1000);
-      if (!Number.isFinite(expirySeconds) || expirySeconds <= 0) {
+      const remainingSeconds = Math.ceil((expiresAt - Date.now()) / 1000);
+      if (!Number.isFinite(remainingSeconds) || remainingSeconds <= 0) {
         setPayeeWalletError("This milestone's due date plus review window has passed; set a future due date before generating an invoice");
         return;
       }
+      // BOLT11 expiry is measured from the wallet's whole-second issue time.
+      expirySeconds = remainingSeconds + 60;
     }
     setIsGeneratingPayeeInvoice(true);
     setPayeeWalletError(null);
@@ -1183,6 +1185,12 @@ export default function DealDetailPage() {
                       <p className="text-xs text-ink-400 mb-3">
                         Use this if a payout invoice expired or belongs to a different milestone amount. Start by pasting an invoice, use Retry Current Invoice to load the stored one, or use Generate Invoice to create a fresh exact-amount invoice for the active milestone. The client is not charged again; already-held escrow funds are paid to this invoice when approved/reconciled.
                       </p>
+                      {targetPayeeMilestone && (
+                        <p className="mb-3 text-xs text-ink-300">
+                          For M{targetPayeeMilestone.order}, the invoice must be fixed for{" "}
+                          {formatCurrency(targetPayeeMilestone.amount_sats)} and remain valid through the review window.
+                        </p>
+                      )}
                       <textarea
                         value={payeeInvoiceInput}
                         onChange={(e) => setPayeeInvoiceInput(e.target.value)}

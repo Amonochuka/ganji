@@ -273,7 +273,7 @@ func (h *Handler) UpdatePayeeInvoice(c *gin.Context) {
 		switch {
 		case errors.Is(err, ErrInvalidInput),
 			errors.Is(err, ErrInvalidTransition):
-			c.JSON(http.StatusBadRequest, gin.H{"error": safeDealMessage(err)})
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		case errors.Is(err, ErrForbidden):
 			c.JSON(http.StatusForbidden, gin.H{"error": safeDealMessage(err)})
 		case errors.Is(err, ErrDealNotFound), errors.Is(err, ErrMilestoneNotFound):
