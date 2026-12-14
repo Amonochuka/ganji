@@ -3,17 +3,9 @@
 This guide explains what happens to the money in a Ganji deal, what the two
 different invoices do, and what the app does—and does not—guarantee.
 
-## The short version
-
-Ganji organizes work and milestone-based payments. A client funds a milestone
-through Lightning. The payment is held as an unresolved Lightning payment while
-the freelancer does the work. After the client approves, Ganji settles that
-hold and pays the freelancer's Lightning invoice.
-
-Ganji does not create an on-chain Bitcoin transaction for each deal. It uses
-Lightning hold invoices and the configured escrow node. This is not a
-trustless Bitcoin contract or a multisig: the service and escrow-node operator
-are trusted to settle, pay, cancel, and handle disputes as described below.
+Ganji funds each milestone with a Lightning hold invoice. When the client
+approves, Ganji settles that hold and pays the freelancer's separate Lightning
+payout invoice.
 
 ## Bitcoin and Lightning vocabulary
 

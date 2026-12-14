@@ -2,7 +2,19 @@
 
 **Bitcoin Lightning hold-invoice escrow + a cryptographically anchored freelancer reputation layer.**
 
-Ganji ("money" in Sheng) lets freelancers and clients transact safely over any channel — WhatsApp, Telegram, X, LinkedIn, or email — without platform lock-in or bank accounts. Each milestone is funded with a Lightning **hold invoice** on the configured escrow node. The payment remains an accepted, unsettled Lightning HTLC until approval settles it and Ganji pays the freelancer's invoice. A dispute keeps the hold unresolved for operator review. This is Lightning escrow, not an on-chain Bitcoin contract or trustless multisig: the configured node and its operator/backend are trusted to settle or cancel holds correctly. Released work is hashed (`SHA-256`) and anchored via **OpenTimestamps** onto the freelancer's public **Live CV**.
+Ganji ("money" in Sheng) helps freelancers and clients manage milestone-based work over channels they already use — WhatsApp, Telegram, X, LinkedIn, or email. Released work is hashed (`SHA-256`) and anchored via **OpenTimestamps** onto the freelancer's public **Live CV**.
+
+## Bitcoin & Lightning
+
+Each milestone is funded with a Lightning **hold invoice**. When the client
+approves the work, Ganji settles that hold and pays the freelancer's separate
+Lightning invoice. This is not on-chain Bitcoin escrow or trustless multisig:
+the configured escrow node and its operator/backend are trusted to resolve
+holds correctly.
+
+Read the [plain-language Bitcoin and Lightning guide](./docs/BITCOIN_LIGHTNING_GUIDE.md)
+for the two invoice types and deal flow, or the technical references for
+[money movement](./docs/MONEY_FLOW.md) and the [deal lifecycle](./docs/DEAL_LIFECYCLE.md).
 
 ---
 
