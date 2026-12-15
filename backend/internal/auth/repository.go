@@ -185,12 +185,12 @@ func (r *Repository) StorePasswordResetToken(ctx context.Context, token *StoredP
 	return nil
 }
 
-func (r *Repository) InvalidatePasswordResetTokensExcept(ctx context.Context, userID, tokenHash string) error {
+func (r *Repository) InvalidatePasswordResetTokensExcept(ctx context.Context, userID, tokenHash string, createdAt time.Time) error {
 	query := `
 		UPDATE password_reset_tokens
 		SET used_at = NOW()
-		WHERE user_id = $1 AND used_at IS NULL AND token_hash <> $2;`
-	if _, err := r.q.ExecContext(ctx, query, userID, tokenHash); err != nil {
+		WHERE user_id = $1 AND used_at IS NULL AND token_hash <> $2 AND created_at < $3;`
+	if _, err := r.q.ExecContext(ctx, query, userID, tokenHash, createdAt); err != nil {
 		return fmt.Errorf("repository: invalidate password reset tokens: %w", err)
 	}
 	return nil

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 	"unicode"
@@ -126,7 +127,8 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
-		return fmt.Errorf("generating password reset token: %w", err)
+		log.Printf("auth: generate password reset token: %v", err)
+		return nil
 	}
 	resetToken := hex.EncodeToString(buf)
 	tokenHash := hashPasswordResetToken(resetToken)
@@ -136,15 +138,19 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 		ExpiresAt: time.Now().Add(passwordResetTTL),
 	}
 	if err := s.repo.StorePasswordResetToken(ctx, storedToken); err != nil {
-		return fmt.Errorf("storing password reset token: %w", err)
+		log.Printf("auth: store password reset token: %v", err)
+		return nil
 	}
 
 	if err := s.passwordResetMailer.SendPasswordReset(ctx, user.Email, user.DisplayName, resetToken); err != nil {
-		_ = s.repo.DeletePasswordResetToken(ctx, tokenHash)
+		log.Printf("auth: send password reset email: %v", err)
+		if delErr := s.repo.DeletePasswordResetToken(ctx, tokenHash); delErr != nil {
+			log.Printf("auth: delete undelivered password reset token: %v", delErr)
+		}
 		return nil
 	}
-	if err := s.repo.InvalidatePasswordResetTokensExcept(ctx, user.ID, tokenHash); err != nil {
-		return fmt.Errorf("invalidating existing password reset tokens: %w", err)
+	if err := s.repo.InvalidatePasswordResetTokensExcept(ctx, user.ID, tokenHash, storedToken.CreatedAt); err != nil {
+		log.Printf("auth: invalidate old password reset tokens: %v", err)
 	}
 	return nil
 }
