@@ -22,6 +22,9 @@ func runWorkers(ctx context.Context, cfg *config.Config, dealService *deals.Serv
 	go deals.RunHoldSweep(ctx, dealService, interval)
 	go runOTSUpgradeLoop(ctx, cvService, otsInterval)
 	go auth.RunRefreshTokenCleanup(ctx, authService, time.Hour)
+	for i := 0; i < 2; i++ {
+		go authService.RunPasswordResetWorker(ctx)
+	}
 }
 
 // runOTSUpgradeLoop periodically asks the OpenTimestamps calendars whether

@@ -18,22 +18,41 @@ import (
 	"github.com/Amonochuka/ganji-backend/internal/validate"
 )
 
-const passwordResetTTL = 30 * time.Minute
+const (
+	passwordResetTTL        = 30 * time.Minute
+	passwordResetQueueSize  = 128
+	passwordResetJobTimeout = 30 * time.Second
+)
 
 type PasswordResetMailer interface {
 	SendPasswordReset(ctx context.Context, recipientEmail, recipientName, resetToken string) error
 }
 
+type passwordResetRepository interface {
+	FindByEmail(ctx context.Context, email string) (*User, error)
+	StorePasswordResetToken(ctx context.Context, token *StoredPasswordResetToken) error
+	DeletePasswordResetToken(ctx context.Context, tokenHash string) error
+	InvalidatePasswordResetTokensExcept(ctx context.Context, userID, tokenHash string, createdAt time.Time) error
+}
+
+type passwordResetJob struct {
+	Email string
+}
+
 type Service struct {
 	repo                *Repository
+	passwordResetRepo   passwordResetRepository
 	tokens              *TokenManager
 	passwordResetMailer PasswordResetMailer
+	passwordResetJobs   chan passwordResetJob
 }
 
 func NewService(repo *Repository, tokens *TokenManager, mailers ...PasswordResetMailer) *Service {
 	service := &Service{
-		repo:   repo,
-		tokens: tokens,
+		repo:              repo,
+		passwordResetRepo: repo,
+		tokens:            tokens,
+		passwordResetJobs: make(chan passwordResetJob, passwordResetQueueSize),
 	}
 	if len(mailers) > 0 {
 		service.passwordResetMailer = mailers[0]
@@ -117,18 +136,47 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 		return ErrPasswordResetUnavailable
 	}
 
-	user, err := s.repo.FindByEmail(ctx, email)
+	job := passwordResetJob{Email: email}
+	select {
+	case s.passwordResetJobs <- job:
+	default:
+		log.Printf("auth: password reset queue full")
+	}
+	return nil
+}
+
+func (s *Service) RunPasswordResetWorker(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case job := <-s.passwordResetJobs:
+			s.processPasswordResetJob(ctx, job)
+		}
+	}
+}
+
+func (s *Service) processPasswordResetJob(ctx context.Context, job passwordResetJob) {
+	if s.passwordResetMailer == nil {
+		return
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, passwordResetJobTimeout)
+	defer cancel()
+
+	user, err := s.passwordResetRepo.FindByEmail(runCtx, job.Email)
 	if err != nil {
-		return fmt.Errorf("looking up user for password reset: %w", err)
+		log.Printf("auth: look up user for password reset: %v", err)
+		return
 	}
 	if user == nil {
-		return nil
+		return
 	}
 
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		log.Printf("auth: generate password reset token: %v", err)
-		return nil
+		return
 	}
 	resetToken := hex.EncodeToString(buf)
 	tokenHash := hashPasswordResetToken(resetToken)
@@ -137,22 +185,21 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 		TokenHash: tokenHash,
 		ExpiresAt: time.Now().Add(passwordResetTTL),
 	}
-	if err := s.repo.StorePasswordResetToken(ctx, storedToken); err != nil {
+	if err := s.passwordResetRepo.StorePasswordResetToken(runCtx, storedToken); err != nil {
 		log.Printf("auth: store password reset token: %v", err)
-		return nil
+		return
 	}
 
-	if err := s.passwordResetMailer.SendPasswordReset(ctx, user.Email, user.DisplayName, resetToken); err != nil {
+	if err := s.passwordResetMailer.SendPasswordReset(runCtx, user.Email, user.DisplayName, resetToken); err != nil {
 		log.Printf("auth: send password reset email: %v", err)
-		if delErr := s.repo.DeletePasswordResetToken(ctx, tokenHash); delErr != nil {
+		if delErr := s.passwordResetRepo.DeletePasswordResetToken(runCtx, tokenHash); delErr != nil {
 			log.Printf("auth: delete undelivered password reset token: %v", delErr)
 		}
-		return nil
+		return
 	}
-	if err := s.repo.InvalidatePasswordResetTokensExcept(ctx, user.ID, tokenHash, storedToken.CreatedAt); err != nil {
+	if err := s.passwordResetRepo.InvalidatePasswordResetTokensExcept(runCtx, user.ID, tokenHash, storedToken.CreatedAt); err != nil {
 		log.Printf("auth: invalidate old password reset tokens: %v", err)
 	}
-	return nil
 }
 
 func (s *Service) ResetPassword(ctx context.Context, resetToken, password string) error {
