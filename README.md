@@ -140,6 +140,7 @@ Never edit a migration already applied to a shared or production environment —
 |---|---|
 | [`explained.md`](./explained.md) & [`backend/explained.md`](./backend/explained.md) | Architecture walkthrough: money paths, state machine, escrow design |
 | [`docs/BITCOIN_LIGHTNING_GUIDE.md`](./docs/BITCOIN_LIGHTNING_GUIDE.md) | Plain-language Bitcoin/Lightning guide for deals, hold invoices, payouts, and expiry |
+| [`docs/STORAGE_AND_BACKUPS.md`](./docs/STORAGE_AND_BACKUPS.md) | Persistent artifact storage, backups, restore tests, and operational monitoring |
 | [`docs/API_REFERENCE.md`](./docs/API_REFERENCE.md) | Endpoints, request/response shapes, error codes |
 | [`docs/DEAL_LIFECYCLE.md`](./docs/DEAL_LIFECYCLE.md) | Milestone state machine, transitions, money-move rules |
 | [`docs/MONEY_FLOW.md`](./docs/MONEY_FLOW.md) | Hold invoices, LNbits/LND endpoints, webhook/poll/release/dispute/sweep |

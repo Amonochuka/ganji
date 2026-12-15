@@ -62,7 +62,7 @@ Then use `DATABASE_URL=postgres://postgres:postgres@localhost:5432/ganji?sslmode
 | `LNBITS_HOLD_SWEEP_INTERVAL_SECONDS` | `21600` (6 hours) | Background job interval to reconcile stale open deals against LNbits |
 | `OTS_ESPLORA_URL` | (empty) | Esplora API URL for live Bitcoin chain verification (e.g., `https://blockstream.info/api`) |
 | `OTS_UPGRADE_INTERVAL_SECONDS` | `21600` (6 hours) | OTS proof upgrade worker cadence |
-| `STORAGE_PATH` | `./uploads` | Where artifact blobs live on disk |
+| `STORAGE_PATH` | `./uploads` | Local artifact directory; use a persistent mount in deployment. See [Storage and Backups](./STORAGE_AND_BACKUPS.md). |
 | `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | Per-artifact size cap |
 | `PREIMAGE_ENCRYPTION_KEY` | (empty) | AES-GCM key for escrow preimages at rest; required (32+ chars) in production. Unset is dev-only and logs a warning. |
 
