@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	maxMilestoneScheduleDays = 3650
+	maxMilestoneScheduleDays   = 3650
 	defaultMilestoneReviewDays = 7
 	maxMilestoneReviewDays     = 365
 	// milestoneReviewAllowance is a one-day cushion added after the review

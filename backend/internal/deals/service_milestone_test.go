@@ -382,7 +382,7 @@ func TestMilestoneHoldExpiryPrefersExplicitDueDate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("milestoneHoldExpirySeconds: %v", err)
 	}
-	want := int64(due.Add((defaultMilestoneReviewDays + 1) * 24 * time.Hour).Sub(now.Add(time.Hour)) / time.Second)
+	want := int64(due.Add((defaultMilestoneReviewDays+1)*24*time.Hour).Sub(now.Add(time.Hour)) / time.Second)
 	if got != want {
 		t.Fatalf("expected expiry until explicit due date + review + allowance (%d), got %d", want, got)
 	}

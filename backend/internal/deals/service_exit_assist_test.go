@@ -287,11 +287,11 @@ type fakeAssistNotifier struct {
 	lastDealID  string
 }
 
-func (f *fakeAssistNotifier) PaymentLocked(context.Context, *Deal)          {}
-func (f *fakeAssistNotifier) DealDisputed(context.Context, *Deal)           {}
-func (f *fakeAssistNotifier) DealReleased(context.Context, *Deal)           {}
-func (f *fakeAssistNotifier) DealRefunded(context.Context, *Deal)           {}
-func (f *fakeAssistNotifier) DealExited(context.Context, *Deal)             {}
+func (f *fakeAssistNotifier) PaymentLocked(context.Context, *Deal)            {}
+func (f *fakeAssistNotifier) DealDisputed(context.Context, *Deal)             {}
+func (f *fakeAssistNotifier) DealReleased(context.Context, *Deal)             {}
+func (f *fakeAssistNotifier) DealRefunded(context.Context, *Deal)             {}
+func (f *fakeAssistNotifier) DealExited(context.Context, *Deal)               {}
 func (f *fakeAssistNotifier) MilestoneMoved(context.Context, *Deal, int, int) {}
 func (f *fakeAssistNotifier) AssistRequested(_ context.Context, deal *Deal, reason string) {
 	f.assistCalls++
