@@ -109,6 +109,12 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 	if !validate.IsValidEmail(email) {
 		return fmt.Errorf("%w: %w", ErrInvalidInput, ErrInvalidEmail)
 	}
+	if s.passwordResetMailer == nil {
+		return ErrPasswordResetUnavailable
+	}
+	if enabled, ok := s.passwordResetMailer.(interface{ Enabled() bool }); ok && !enabled.Enabled() {
+		return ErrPasswordResetUnavailable
+	}
 
 	user, err := s.repo.FindByEmail(ctx, email)
 	if err != nil {
@@ -117,28 +123,28 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 	if user == nil {
 		return nil
 	}
-	if err := s.repo.InvalidatePasswordResetTokens(ctx, user.ID); err != nil {
-		return fmt.Errorf("invalidating existing password reset tokens: %w", err)
-	}
 
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return fmt.Errorf("generating password reset token: %w", err)
 	}
 	resetToken := hex.EncodeToString(buf)
+	tokenHash := hashPasswordResetToken(resetToken)
 	storedToken := &StoredPasswordResetToken{
 		UserID:    user.ID,
-		TokenHash: hashPasswordResetToken(resetToken),
+		TokenHash: tokenHash,
 		ExpiresAt: time.Now().Add(passwordResetTTL),
 	}
 	if err := s.repo.StorePasswordResetToken(ctx, storedToken); err != nil {
 		return fmt.Errorf("storing password reset token: %w", err)
 	}
 
-	if s.passwordResetMailer != nil {
-		if err := s.passwordResetMailer.SendPasswordReset(ctx, user.Email, user.DisplayName, resetToken); err != nil {
-			return fmt.Errorf("sending password reset email: %w", err)
-		}
+	if err := s.passwordResetMailer.SendPasswordReset(ctx, user.Email, user.DisplayName, resetToken); err != nil {
+		_ = s.repo.DeletePasswordResetToken(ctx, tokenHash)
+		return nil
+	}
+	if err := s.repo.InvalidatePasswordResetTokensExcept(ctx, user.ID, tokenHash); err != nil {
+		return fmt.Errorf("invalidating existing password reset tokens: %w", err)
 	}
 	return nil
 }

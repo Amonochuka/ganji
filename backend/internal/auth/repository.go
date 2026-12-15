@@ -165,7 +165,11 @@ func (r *Repository) PromoteOperators(ctx context.Context, emails []string) erro
 }
 
 func (r *Repository) InvalidatePasswordResetTokens(ctx context.Context, userID string) error {
-	if _, err := r.db.ExecContext(ctx, `UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL;`, userID); err != nil {
+	query := `
+		UPDATE password_reset_tokens
+		SET used_at = NOW()
+		WHERE user_id = $1 AND used_at IS NULL;`
+	if _, err := r.q.ExecContext(ctx, query, userID); err != nil {
 		return fmt.Errorf("repository: invalidate password reset tokens: %w", err)
 	}
 	return nil
@@ -177,6 +181,25 @@ func (r *Repository) StorePasswordResetToken(ctx context.Context, token *StoredP
 	row := r.q.QueryRowContext(ctx, query, token.UserID, token.TokenHash, token.ExpiresAt)
 	if err := row.Scan(&token.ID, &token.CreatedAt); err != nil {
 		return fmt.Errorf("repository: store password reset token: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) InvalidatePasswordResetTokensExcept(ctx context.Context, userID, tokenHash string) error {
+	query := `
+		UPDATE password_reset_tokens
+		SET used_at = NOW()
+		WHERE user_id = $1 AND used_at IS NULL AND token_hash <> $2;`
+	if _, err := r.q.ExecContext(ctx, query, userID, tokenHash); err != nil {
+		return fmt.Errorf("repository: invalidate password reset tokens: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) DeletePasswordResetToken(ctx context.Context, tokenHash string) error {
+	query := `DELETE FROM password_reset_tokens WHERE token_hash = $1 AND used_at IS NULL;`
+	if _, err := r.q.ExecContext(ctx, query, tokenHash); err != nil {
+		return fmt.Errorf("repository: delete password reset token: %w", err)
 	}
 	return nil
 }

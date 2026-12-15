@@ -62,6 +62,8 @@ func safeAuthMessage(err error) string {
 		return "invalid email or password"
 	case errors.Is(err, ErrInvalidToken):
 		return "invalid or expired token"
+	case errors.Is(err, ErrPasswordResetUnavailable):
+		return "password reset is not configured"
 	case errors.Is(err, ErrInvalidInput):
 		return "invalid request"
 	default:
@@ -187,6 +189,8 @@ func (h *Handler) ForgotPassword(c *gin.Context) {
 		switch {
 		case errors.Is(err, ErrInvalidEmail), errors.Is(err, ErrInvalidInput):
 			c.JSON(http.StatusBadRequest, gin.H{"error": safeAuthMessage(err)})
+		case errors.Is(err, ErrPasswordResetUnavailable):
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "password reset is not configured"})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		}
