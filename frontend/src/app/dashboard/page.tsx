@@ -243,7 +243,7 @@ function DashboardHeader({ user, role, canViewAsClient, canViewAsFreelancer, onL
         </Link>
         <nav className="flex items-center gap-5">
           {!user?.is_operator && (canViewAsClient || canViewAsFreelancer) && (
-            <span className="flex items-center gap-2 text-xs">
+            <span className="flex items-center gap-2 text-sm">
               {canViewAsFreelancer && (
                 <Link href="/dashboard?role=freelancer" className={role === "freelancer" ? "font-medium text-gold-400" : "text-ink-400 hover:text-gold-400"}>
                   Dashboard
