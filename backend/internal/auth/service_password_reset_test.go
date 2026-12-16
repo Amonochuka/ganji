@@ -206,8 +206,9 @@ func newPasswordResetTestService(repo passwordResetRepository, mailer PasswordRe
 
 func TestForgotPasswordHandlerReturnsSameGenericResponseForEveryEmail(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	user := &User{ID: "user-1", Email: "known@example.com", DisplayName: "Ada"}
 
-	service := newPasswordResetTestService(newFakePasswordResetRepository(nil), &fakePasswordResetMailer{})
+	service := newPasswordResetTestService(newFakePasswordResetRepository(user), &fakePasswordResetMailer{})
 	handler := NewHandler(service)
 	router := gin.New()
 	router.POST("/auth/forgot-password", handler.ForgotPassword)

@@ -20,7 +20,7 @@ import (
 
 const (
 	passwordResetTTL        = 30 * time.Minute
-	passwordResetQueueSize  = 128
+	passwordResetQueueSize  = 10_000
 	passwordResetJobTimeout = 30 * time.Second
 )
 
